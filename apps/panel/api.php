@@ -19,6 +19,7 @@ require __DIR__ . '/lib/otelcari.php';
 require __DIR__ . '/lib/operasyon.php';
 require __DIR__ . '/lib/portal.php';
 require __DIR__ . '/lib/otobus.php';
+require __DIR__ . '/lib/tekne.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -134,6 +135,58 @@ try {
             case 'otobus_cari':
                 $f = bus_firm_get((int)($_GET['id'] ?? 0));
                 out(['firm' => ['id' => (int)$f['id'], 'name' => $f['name'], 'iban' => $f['iban'], 'tax_info' => $f['tax_info']], 'cari' => bus_cari((int)$f['id'])]);
+            case 'tekne_firmalar':
+                $from = clean_date($_GET['from'] ?? '') ?: date('Y-m-01');
+                $to = clean_date($_GET['to'] ?? '') ?: date('Y-m-01', strtotime('+1 month'));
+                if ($to <= $from || nights_between($from, $to) > 370) throw new ApiError('En fazla 1 yıllık aralık seçilebilir.');
+                out(boat_firms_list($from, $to));
+            case 'tekne_firma':
+                out(boat_firm_detail((int)($_GET['id'] ?? 0)));
+            case 'tekne_katalog':
+                out(boat_catalog());
+            case 'tekne_takvim':
+                $from = clean_date($_GET['from'] ?? '') ?: date('Y-m-d');
+                out(boat_calendar((int)($_GET['id'] ?? 0), $from, max(1, min(31, (int)($_GET['days'] ?? 14)))));
+            case 'tekne_musait':
+                $day = clean_date($_GET['date'] ?? '') ?: date('Y-m-d');
+                $t = trim((string)($_GET['time'] ?? ''));
+                if ($t !== '' && !preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $t)) throw new ApiError('Saat SS:DD biçiminde olmalı.');
+                out(['date' => $day, 'boats' => boat_musait($day, $t ?: null, clean_int($_GET['dur'] ?? null), clean_int($_GET['pax'] ?? null))]);
+            case 'tekne_isleri':
+                $from = clean_date($_GET['from'] ?? '') ?: date('Y-m-d');
+                $to = clean_date($_GET['to'] ?? '') ?: date_add_days($from, 7);
+                if ($to <= $from || nights_between($from, $to) > 120) throw new ApiError('En fazla 120 günlük aralık seçilebilir.');
+                $fid = ((int)($_GET['firma'] ?? 0)) ?: null;
+                $jobs = !empty($_GET['atanmamis']) ? boat_jobs(null, $from, $to, null, ['unassigned' => true]) : boat_jobs($fid, $from, $to);
+                // Firma süzgeci yoksa tekne atanmamış işler de listede (asıl bakılması gerekenler onlar)
+                if (empty($_GET['atanmamis']) && !$fid) {
+                    $jobs = array_values(array_column(array_merge($jobs, boat_jobs(null, $from, $to, null, ['unassigned' => true])), null, 'key'));
+                    usort($jobs, fn($a, $b) => [$a['day'], $a['service_time'] ?? '99:99', $a['key']] <=> [$b['day'], $b['service_time'] ?? '99:99', $b['key']]);
+                }
+                $conf = boat_conflicts($from, $to);
+                foreach ($jobs as &$j) { $j['conflicts'] = $conf[$j['key']] ?? null; foreach (['buy', 'sell', 'eur_try', 'usd_try'] as $k) unset($j[$k]); }
+                unset($j);
+                out(['jobs' => $jobs, 'from' => $from, 'to' => $to]);
+            case 'tekne_rapor':
+                need('report');
+                $from = clean_date($_GET['from'] ?? '') ?: date('Y-m-01');
+                $to = clean_date($_GET['to'] ?? '') ?: date('Y-m-01', strtotime('+1 month'));
+                if ($to <= $from) throw new ApiError('Bitiş tarihi başlangıçtan sonra olmalı.');
+                out(boat_rapor($from, $to));
+            case 'tekne_cari_liste':
+                out(['firms' => boat_cari_liste()]);
+            case 'tekne_cari':
+                $f = boat_firm_get((int)($_GET['id'] ?? 0));
+                out(['firm' => ['id' => (int)$f['id'], 'name' => $f['name'], 'iban' => $f['iban'], 'tax_info' => $f['tax_info']], 'cari' => boat_cari((int)$f['id'])]);
+            case 'tekne_rezler':
+                $from = clean_date($_GET['from'] ?? '') ?: date('Y-m-d');
+                $to = clean_date($_GET['to'] ?? '') ?: date_add_days($from, 31);
+                if ($to <= $from || nights_between($from, $to) > 400) throw new ApiError('En fazla 1 yıllık aralık seçilebilir.');
+                out(boat_bookings_list($from, $to, (string)($_GET['durum'] ?? ''), (string)($_GET['q'] ?? '')) + ['from' => $from, 'to' => $to]);
+            case 'tekne_rez':
+                out(boat_booking_full((int)($_GET['id'] ?? 0)) + ['next_code' => boat_next_code(), 'rate' => latest_rate()]);
+            case 'tekne_kod':
+                out(['code' => boat_next_code(), 'rate' => latest_rate()]);
             case 'faturalar':
             case 'fatura_csv':
                 $from = clean_date($_GET['from'] ?? '') ?: date('Y-m-01');
@@ -370,6 +423,39 @@ try {
             out(['lines' => bus_fatura_metin((string)($in['text'] ?? ''), in_array($in['currency'] ?? '', CURRENCIES, true) ? $in['currency'] : 'EUR')]);
         case 'otobus_fatura_kontrol':
             out(bus_fatura_kontrol((int)($in['firm_id'] ?? 0), (array)($in['lines'] ?? [])));
+        case 'tekne_firma_kaydet':
+            out(boat_firm_save($in));
+        case 'tekne_kaydet':
+            out(boat_save($in));
+        case 'tekne_kaptan_link':
+            out(boat_relink((int)($in['id'] ?? 0)));
+        case 'tekne_fiyat_kaydet':
+            out(boat_price_save($in));
+        case 'tekne_fiyat_sil':
+            out(boat_price_delete((int)($in['id'] ?? 0)));
+        case 'tekne_ata':
+            out(boat_assign($in));
+        case 'tekne_rez_kaydet':
+            out(boat_booking_save($in));
+        case 'tekne_rez_sil':
+            out(boat_booking_delete((int)($in['id'] ?? 0)));
+        case 'tekne_fis_eposta':
+            out(boat_fis_gonder($in));
+        case 'tekne_fis_whatsapp':
+            out(boat_fis_whatsapp($in));
+        case 'tekne_odeme_kaydet':
+            out(boat_odeme_kaydet($in));
+        case 'tekne_odeme_sil':
+            out(boat_odeme_sil((int)($in['id'] ?? 0)));
+        case 'tekne_fatura_oku':
+            need('cari');
+            session_write_close();
+            out(['lines' => bus_fatura_oku((string)($in['data'] ?? ''), (string)($in['mime'] ?? ''), 'tekne / yat kiralama')]);
+        case 'tekne_fatura_metin':
+            need('cari');
+            out(['lines' => bus_fatura_metin((string)($in['text'] ?? ''), in_array($in['currency'] ?? '', CURRENCIES, true) ? $in['currency'] : 'EUR')]);
+        case 'tekne_fatura_kontrol':
+            out(boat_fatura_kontrol((int)($in['firm_id'] ?? 0), (array)($in['lines'] ?? [])));
         case 'fatura_isaretle':
             out(fatura_isaretle($in));
         case 'portal_talep':

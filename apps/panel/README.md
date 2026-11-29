@@ -80,6 +80,15 @@ Kurulum:
 
 **Otobüs firmaları** sayfası: firma kartları (araçlar, şoförler, fiyat listesi), araç takvimi ve çakışma uyarısı (aynı araç ya da şoför aynı gün 2 saatten yakın), transfer/tur fişi (yazdır/PDF, e-posta, WhatsApp; fişte fiyat yoktur), firma carisi, ödemeler ve fatura/döküm kontrolü (yapıştır ya da fotoğraf/PDF). Firma, grubun ek hizmet planında ya da Operasyon sayfasında seçilir. Her şoförün kendi linki vardır (`sofor.php?t=...`): girişsiz, yalnızca o şoförün bugün ve sonraki 2 günün işleri, fiyatsız. Link "Yeni link" ile değiştirilince eskisi kapanır.
 
+## Tekneler
+
+**Tekneler** sayfası otobüs firmalarıyla aynı mantıkta çalışır: tekne firmaları, tekneleri (tip, boy, gezi ve yemekli kapasite, iskele, kaptan, fotoğraf) ve fiyat listesi (saatlik, günlük, kişi başı ya da paket; fiyat listesi zorunlu değil, alış elle de yazılır). Fotoğrafı olmayan firma kartında logolu tekne görseli (`assets/tekne-kart.jpg`) görünür.
+- Grubun ek hizmetinde tür "Tekne/Boğaz turu/Yat…" ise plan penceresi tekne planı olarak açılır (tekne, saat, süre, iskele, menü). Operasyon sayfasında da "Tekne ata" ile yapılır.
+- Otelsiz tekne işleri (evlilik teklifi, yat kiralama, acentenin yalnız tekne turu) **Tekne rezervasyonları**ndan açılır: teklif → opsiyon → konfirme → yapıldı; konfirmede kur sabitlenir, acente carisine satış olarak düşer. Talepler sayfasından "Tekne rezervasyonuna çevir" ile de açılır.
+- Uyarılar: aynı tekne iki işe 60 dakikadan yakın yazılırsa çakışma; kişi sayısı kapasiteyi (menülü işte yemekli kapasiteyi) aşarsa kapasite uyarısı. "Boş tekne bul" belirli gün/saat için boş tekneleri listeler.
+- Tekne fişi (`tekne-fis.php`; yazdır, e-posta, WhatsApp; fiyatsız; isteğe bağlı yolcu listesiyle, pasaportu eksikler uyarılır). Her teknenin kaptan linki vardır (`kaptan.php?t=...`): girişsiz, o teknenin bugün ve sonraki 2 günün işleri.
+- Firma carisi, ödemeler ve fatura kontrolü otobüs firmalarındaki gibidir. Sesli asistan: `tekne_isleri`, `tekne_musait`, `tekne_ata`, `tekne_fis_gonder`.
+
 ## Şifre unutulursa
 
 Yönetici başka bir kullanıcının şifresini **Kullanıcılar** sayfasından değiştirebilir.
@@ -110,6 +119,8 @@ Kullanıcıları listeler; kullanıcı adını, istenirse yeni kullanıcı adın
 | `lib/data.php` | Kayıt, sürüm kontrolü (aynı anda düzenleme), iptal/devir/taşıma |
 | `lib/otobus.php` | Otobüs firmaları: araç/şoför/fiyat, çakışma, fiş, cari, fatura kontrolü |
 | `otobus-fis.php`, `sofor.php` | Yazdırılabilir transfer fişi; şoförün girişsiz program sayfası |
+| `lib/tekne.php` | Tekneler: firma/tekne/fiyat, çakışma ve kapasite, tekne rezervasyonu, fiş, cari, fatura kontrolü |
+| `tekne-fis.php`, `kaptan.php` | Yazdırılabilir tekne fişi; kaptanın girişsiz program sayfası |
 | `lib/sample.php` | Eğitim bölümünün örnek verileri |
 | `tools/backup.php` | Gece yedeği (zamanlanmış görev) |
 | `tools/aktar-mysql.php` | PC verisini (SQLite) sunucu MySQL'ine bir kez aktarma |

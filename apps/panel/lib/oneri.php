@@ -45,6 +45,16 @@ function hizli_ara(string $q): array {
         ORDER BY b.check_in DESC LIMIT 8", [$like, $like, $like, $like]);
     foreach ($bk as $b)
         $out[] = ['t' => 'Grup', 'label' => ($b['code'] ?: '#' . $b['id']) . ' · ' . $b['hotel'], 'sub' => implode(' · ', array_filter([$b['agency'], $b['check_in'], $b['guest'] ? 'misafir: ' . $b['guest'] : $b['contact_name']])), 'href' => '#/grup/' . $b['id']];
+    // Tekneler ve otelsiz tekne rezervasyonları
+    try {
+        foreach (q_all("SELECT t.id, t.name, t.firm_id, f.name AS firm FROM boat_boats t JOIN boat_firms f ON f.id = t.firm_id WHERE t.name LIKE ? ESCAPE '\\' OR f.name LIKE ? ESCAPE '\\' ORDER BY t.active DESC, t.name LIMIT 5", [$like, $like]) as $t)
+            $out[] = ['t' => 'Tekne', 'label' => $t['name'], 'sub' => $t['firm'], 'href' => '#/tekneler/' . $t['firm_id']];
+        $tk = q_all("SELECT DISTINCT x.id, x.code, x.kind, x.service_date, x.customer, a.name AS agency, g.name AS guest FROM boat_bookings x LEFT JOIN agencies a ON a.id = x.agency_id
+            LEFT JOIN boat_guests g ON g.boat_booking_id = x.id AND g.name LIKE ? ESCAPE '\\'
+            WHERE x.deleted = 0 AND (x.code LIKE ? ESCAPE '\\' OR x.customer LIKE ? ESCAPE '\\' OR x.customer_phone LIKE ? ESCAPE '\\' OR g.id IS NOT NULL) ORDER BY x.service_date DESC LIMIT 6", [$like, $like, $like, $like]);
+        foreach ($tk as $x)
+            $out[] = ['t' => 'Tekne rez.', 'label' => ($x['code'] ?: 'Tekne #' . $x['id']) . ' · ' . $x['kind'], 'sub' => implode(' · ', array_filter([$x['agency'] ?: $x['customer'], $x['service_date'], $x['guest'] ? 'yolcu: ' . $x['guest'] : null])), 'href' => '#/tekne-rez/' . $x['id']];
+    } catch (PDOException $e) { /* eski şema */ }
     if (can('talep') && function_exists('talep_db') && ($db = talep_db())) {
         $st = $db->prepare("SELECT id, name, email, created_at FROM requests WHERE name LIKE ? ESCAPE '\\' OR email LIKE ? ESCAPE '\\' OR phone LIKE ? ESCAPE '\\' ORDER BY created_at DESC LIMIT 5");
         $st->execute([$like, $like, $like]);

@@ -126,6 +126,14 @@ function lx_migrate(PDO $pdo, bool $withUsers): void {
     $tables['bus_prices'] = "id $pk, firm_id INT NOT NULL, route VARCHAR(160) NOT NULL, vtype VARCHAR(20) NULL, price DECIMAL(12,2) NOT NULL, currency VARCHAR(3) NOT NULL, date_from VARCHAR(10) NULL, date_to VARCHAR(10) NULL, note VARCHAR(255) NULL, $meta";
     $tables['bus_payments'] = "id $pk, firm_id INT NOT NULL, pay_date VARCHAR(10) NOT NULL, amount DECIMAL(14,2) NOT NULL, currency VARCHAR(3) NOT NULL, method VARCHAR(30) NULL, note VARCHAR(255) NULL, deleted INT NOT NULL DEFAULT 0, $meta";
     $tables['bus_sends'] = "id $pk, firm_id INT NOT NULL, date_from VARCHAR(10) NOT NULL, date_to VARCHAR(10) NOT NULL, channel VARCHAR(10) NOT NULL, to_addr VARCHAR(500) NULL, jobs INT NOT NULL DEFAULT 0, ok INT NOT NULL DEFAULT 0, error VARCHAR(500) NULL, user_id INT NULL, user_name VARCHAR(120) NULL, at VARCHAR(19) NOT NULL";
+    // Tekneler: tekne firması, tekneler (kaptan linki teknede), fiyat listesi, otelsiz tekne rezervasyonu ve yolcuları, ödemeler, gönderilen fişler
+    $tables['boat_firms'] = "id $pk, name VARCHAR(160) NOT NULL, contact_name VARCHAR(120) NULL, phone VARCHAR(60) NULL, whatsapp VARCHAR(60) NULL, email VARCHAR(255) NULL, tax_info $txt NULL, iban VARCHAR(80) NULL, notes $txt NULL, active INT NOT NULL DEFAULT 1, $meta";
+    $tables['boat_boats'] = "id $pk, firm_id INT NOT NULL, name VARCHAR(120) NOT NULL, btype VARCHAR(20) NOT NULL, length_m DECIMAL(6,2) NULL, capacity INT NULL, capacity_dinner INT NULL, cabins INT NULL, pier VARCHAR(160) NULL, captain VARCHAR(120) NULL, captain_phone VARCHAR(60) NULL, features VARCHAR(500) NULL, photo VARCHAR(255) NULL, note VARCHAR(255) NULL, token VARCHAR(40) NULL, active INT NOT NULL DEFAULT 1, $meta";
+    $tables['boat_prices'] = "id $pk, firm_id INT NOT NULL, boat_id INT NULL, service VARCHAR(160) NOT NULL, unit VARCHAR(10) NOT NULL, price DECIMAL(12,2) NOT NULL, currency VARCHAR(3) NOT NULL, min_hours DECIMAL(5,2) NULL, date_from VARCHAR(10) NULL, date_to VARCHAR(10) NULL, note VARCHAR(255) NULL, $meta";
+    $tables['boat_bookings'] = "id $pk, code VARCHAR(30) NULL, agency_id INT NULL, customer VARCHAR(160) NULL, customer_phone VARCHAR(60) NULL, customer_email VARCHAR(255) NULL, status VARCHAR(20) NOT NULL, kind VARCHAR(60) NOT NULL, service_date VARCHAR(10) NOT NULL, service_time VARCHAR(5) NULL, duration_min INT NULL, pax INT NULL, boat_firm_id INT NULL, boat_id INT NULL, pickup VARCHAR(160) NULL, dropoff VARCHAR(160) NULL, menu VARCHAR(255) NULL, extras VARCHAR(500) NULL, plan_note VARCHAR(255) NULL, buy DECIMAL(12,2) NULL, sell DECIMAL(12,2) NULL, currency VARCHAR(3) NOT NULL, eur_try DECIMAL(12,4) NULL, usd_try DECIMAL(12,4) NULL, option_until VARCHAR(10) NULL, talep_id VARCHAR(24) NULL, notes $txt NULL, cancel_reason $txt NULL, deleted INT NOT NULL DEFAULT 0, $meta";
+    $tables['boat_guests'] = "id $pk, boat_booking_id INT NOT NULL, name VARCHAR(160) NOT NULL, nationality VARCHAR(60) NULL, passport VARCHAR(40) NULL, note VARCHAR(255) NULL";
+    $tables['boat_payments'] = "id $pk, firm_id INT NOT NULL, pay_date VARCHAR(10) NOT NULL, amount DECIMAL(14,2) NOT NULL, currency VARCHAR(3) NOT NULL, method VARCHAR(30) NULL, note VARCHAR(255) NULL, deleted INT NOT NULL DEFAULT 0, $meta";
+    $tables['boat_sends'] = "id $pk, firm_id INT NOT NULL, date_from VARCHAR(10) NOT NULL, date_to VARCHAR(10) NOT NULL, channel VARCHAR(10) NOT NULL, to_addr VARCHAR(500) NULL, jobs INT NOT NULL DEFAULT 0, ok INT NOT NULL DEFAULT 0, error VARCHAR(500) NULL, user_id INT NULL, user_name VARCHAR(120) NULL, at VARCHAR(19) NOT NULL";
     $tables['mail_log'] = "id $pk, booking_id INT NOT NULL, kind VARCHAR(20) NOT NULL, state VARCHAR(20) NULL, to_addr VARCHAR(500) NOT NULL, cc VARCHAR(500) NULL, subject VARCHAR(255) NULL, ok INT NOT NULL DEFAULT 0, error VARCHAR(500) NULL, user_id INT NULL, user_name VARCHAR(120) NULL, at VARCHAR(19) NOT NULL";
     $tables['audit_log'] = "id $pk, at VARCHAR(19) NOT NULL, user_id INT NULL, user_name VARCHAR(120) NULL, ip VARCHAR(64) NULL, entity VARCHAR(30) NOT NULL, entity_id INT NULL, action VARCHAR(30) NOT NULL, summary VARCHAR(255) NULL, old_json $txt NULL, new_json $txt NULL";
 
@@ -144,7 +152,9 @@ function lx_migrate(PDO $pdo, bool $withUsers): void {
         'booking_services' => ['service_date' => 'VARCHAR(10) NULL', 'service_time' => 'VARCHAR(5) NULL', 'pickup' => 'VARCHAR(160) NULL', 'dropoff' => 'VARCHAR(160) NULL',
             'pax' => 'INT NULL', 'vehicle' => 'VARCHAR(80) NULL', 'driver' => 'VARCHAR(120) NULL', 'guide' => 'VARCHAR(120) NULL', 'plan_note' => 'VARCHAR(255) NULL',
             // Otobüs firması ataması (araç ve şoför, firmanın listesinden eşleşirse)
-            'bus_firm_id' => 'INT NULL', 'bus_vehicle_id' => 'INT NULL', 'bus_driver_id' => 'INT NULL'],
+            'bus_firm_id' => 'INT NULL', 'bus_vehicle_id' => 'INT NULL', 'bus_driver_id' => 'INT NULL',
+            // Tekne ataması: firma, tekne, süre (dakika) ve menü
+            'boat_firm_id' => 'INT NULL', 'boat_id' => 'INT NULL', 'duration_min' => 'INT NULL', 'menu' => 'VARCHAR(255) NULL'],
         // Muhasebe: kesilen fatura
         'bookings' => ['invoice_no' => 'VARCHAR(40) NULL', 'invoice_date' => 'VARCHAR(10) NULL'],
     ];
@@ -174,6 +184,12 @@ function lx_migrate(PDO $pdo, bool $withUsers): void {
         'ix_bdrv_firm' => 'bus_drivers(firm_id)',
         'ix_bprice_firm' => 'bus_prices(firm_id)',
         'ix_bpay_firm' => 'bus_payments(firm_id, pay_date)',
+        'ix_srv_boat' => 'booking_services(boat_id)',
+        'ix_boat_firm' => 'boat_boats(firm_id)',
+        'ix_bprc_firm' => 'boat_prices(firm_id)',
+        'ix_bbook_day' => 'boat_bookings(service_date)',
+        'ix_bguest_book' => 'boat_guests(boat_booking_id)',
+        'ix_btpay_firm' => 'boat_payments(firm_id, pay_date)',
     ];
     foreach ($idx as $n => $def) {
         try {

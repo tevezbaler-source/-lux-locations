@@ -12,14 +12,40 @@ function operasyon_liste(string $from, string $to, string $ara = '', ?int $firma
             (SELECT contact_name FROM booking_extra e WHERE e.booking_id = b.id) AS contact_name,
             (SELECT arrival_info FROM booking_extra e WHERE e.booking_id = b.id) AS arrival_info,
             (SELECT departure_info FROM booking_extra e WHERE e.booking_id = b.id) AS departure_info,
-            (SELECT name FROM bus_firms f WHERE f.id = s.bus_firm_id) AS firm
+            (SELECT name FROM bus_firms f WHERE f.id = s.bus_firm_id) AS firm,
+            (SELECT name FROM boat_firms f WHERE f.id = s.boat_firm_id) AS boat_firm, (SELECT name FROM boat_boats t WHERE t.id = s.boat_id) AS boat
         FROM booking_services s JOIN bookings b ON b.id = s.booking_id LEFT JOIN hotels h ON h.id = b.hotel_id LEFT JOIN agencies a ON a.id = b.agency_id
         WHERE b.deleted = 0 AND b.status <> 'iptal' AND COALESCE(s.service_date, b.check_in) >= ? AND COALESCE(s.service_date, b.check_in) < ?" . ($firma === -1 ? ' AND s.bus_firm_id IS NULL' : ($firma ? ' AND s.bus_firm_id = ' . (int)$firma : '')) . "
         ORDER BY COALESCE(s.service_date, b.check_in), COALESCE(s.service_time, '99:99'), h.name, s.id", [$from, $to]);
     $q = norm_name($ara);
     if ($q !== '') $rows = array_values(array_filter($rows, fn($r) => str_contains(norm_name(implode(' ', [$r['kind'], $r['description'], $r['code'], $r['hotel'], $r['agency'], $r['driver'], $r['guide'], $r['vehicle'], $r['pickup'], $r['dropoff'], $r['firm']])), $q)));
     $conf = bus_conflicts($from, $to);
-    foreach ($rows as &$r) { $r['day'] = $r['service_date'] ?: $r['check_in']; $r['planned'] = (bool)$r['service_date']; $r['conflicts'] = $conf[(int)$r['id']] ?? null; }
+    $bconf = boat_conflicts($from, $to);
+    $caps = [];
+    foreach (boat_jobs(null, $from, $to) as $j) if ($j['cap_warn']) $caps[$j['key']] = $j['cap_warn'];
+    foreach ($rows as &$r) {
+        $r['src'] = 'grup';
+        $r['day'] = $r['service_date'] ?: $r['check_in']; $r['planned'] = (bool)$r['service_date'];
+        $w = array_merge($conf[(int)$r['id']] ?? [], $bconf['s' . $r['id']] ?? [], isset($caps['s' . $r['id']]) ? [$caps['s' . $r['id']]] : []);
+        $r['conflicts'] = $w ?: null;
+    }
+    unset($r);
+    // Otelsiz tekne rezervasyonları da günün listesinde görünür (düzenlemesi kendi sayfasında); otobüs firması süzgecinde gösterilmez
+    if (!$firma) {
+        $tk = array_filter(array_merge(boat_jobs(null, $from, $to), boat_jobs(null, $from, $to, null, ['unassigned' => true])), fn($j) => $j['src'] === 'tekne');
+        foreach ($tk as $j) {
+            $row = ['src' => 'tekne', 'id' => $j['id'], 'booking_id' => null, 'link' => $j['link'], 'kind' => $j['kind'], 'description' => $j['menu'] ? 'Menü: ' . $j['menu'] : null, 'currency' => $j['currency'],
+                'service_date' => $j['service_date'], 'service_time' => $j['service_time'], 'duration_min' => $j['duration_min'], 'end_time' => $j['end_time'], 'pickup' => $j['pickup'], 'dropoff' => $j['dropoff'],
+                'pax' => $j['pax'], 'vehicle' => null, 'driver' => null, 'guide' => null, 'plan_note' => $j['plan_note'], 'bus_firm_id' => null, 'boat_firm_id' => $j['boat_firm_id'], 'boat_id' => $j['boat_id'],
+                'boat_firm' => $j['firm'], 'boat' => $j['boat'], 'code' => $j['title'], 'status' => $j['status'], 'hotel' => null, 'agency' => $j['who'], 'guests' => $j['guests'], 'contact_name' => $j['contact_name'],
+                'arrival_info' => null, 'departure_info' => null, 'firm' => null, 'day' => $j['day'], 'planned' => true];
+            $w = array_merge($bconf[$j['key']] ?? [], $j['cap_warn'] ? [$j['cap_warn']] : []);
+            $row['conflicts'] = $w ?: null;
+            if ($q !== '' && !str_contains(norm_name(implode(' ', [$row['kind'], $row['code'], $row['agency'], $row['boat'], $row['boat_firm'], $row['pickup'], $row['dropoff']])), $q)) continue;
+            $rows[] = $row;
+        }
+        usort($rows, fn($a, $b) => [$a['day'], $a['service_time'] ?? '99:99'] <=> [$b['day'], $b['service_time'] ?? '99:99']);
+    }
     return $rows;
 }
 
@@ -29,6 +55,8 @@ function operasyon_kaydet(array $in): array {
     $id = clean_int($in['id'] ?? null);
     $s = $id ? q_one('SELECT s.*, b.code, b.deleted FROM booking_services s JOIN bookings b ON b.id = s.booking_id WHERE s.id = ?', [$id]) : null;
     if (!$s || (int)$s['deleted']) throw new ApiError('Hizmet bulunamadı; grup bu arada değişmiş olabilir. Sayfayı yenileyin.', 404);
+    // Gönderilmeyen plan alanları olduğu gibi kalır (ör. Operasyon satırında tekne alanları yok)
+    foreach (explode(', ', SERVICE_PLAN_COLS) as $k) if (!array_key_exists($k, $in)) $in[$k] = $s[$k];
     $d = service_plan_input($in);
     $old = array_intersect_key($s, $d);
     q('UPDATE booking_services SET ' . implode(', ', array_map(fn($k) => "$k = ?", array_keys($d))) . ' WHERE id = ?', [...array_values($d), $id]);
@@ -37,7 +65,9 @@ function operasyon_kaydet(array $in): array {
     // Aynı araç / şoför yakın saatte başka işe yazılmışsa uyarı
     $day = $d['service_date'] ?: q_val('SELECT check_in FROM bookings WHERE id = ?', [$s['booking_id']]);
     $conf = $day ? (bus_conflicts($day, date_add_days($day, 1))[$id] ?? []) : [];
-    return ['ok' => true, 'firm' => $firm, 'conflicts' => $conf] + $d;
+    if ($day && $d['boat_id']) $conf = array_merge($conf, boat_job_warnings('s' . $id, $day));
+    $boat = $d['boat_id'] ? q_val('SELECT name FROM boat_boats WHERE id = ?', [$d['boat_id']]) : null;
+    return ['ok' => true, 'firm' => $firm, 'boat' => $boat, 'conflicts' => $conf] + $d;
 }
 
 /* ---------------- Fatura listesi (muhasebe) ---------------- */

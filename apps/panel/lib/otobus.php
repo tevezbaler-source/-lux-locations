@@ -568,7 +568,7 @@ function bus_fatura_metin(string $text, string $cur): array {
 }
 
 /** Faturanın / dökümün fotoğrafını ya da PDF'ini Claude ile satırlara çevirir (görsel sunucuda saklanmaz). */
-function bus_fatura_oku(string $b64, string $mime): array {
+function bus_fatura_oku(string $b64, string $mime, string $what = 'otobüs/transfer'): array {
     need('cari');
     $mime = strtolower($mime);
     if (!in_array($mime, ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'application/pdf'], true)) throw new ApiError('Yalnız fotoğraf (JPG, PNG) veya PDF yükleyin.');
@@ -593,9 +593,9 @@ function bus_fatura_oku(string $b64, string $mime): array {
         $resp = $client->messages->create(
             model: $c['ekstre_model'] ?? ($c['assistant_model'] ?? 'claude-haiku-5-5'),
             maxTokens: 6000,
-            tools: [['name' => 'dokum', 'description' => 'Otobüs firmasının fatura / iş dökümü tablosu', 'inputSchema' => $schema]],
+            tools: [['name' => 'dokum', 'description' => 'Firmanın fatura / iş dökümü tablosu', 'inputSchema' => $schema]],
             toolChoice: ['type' => 'tool', 'name' => 'dokum'],
-            messages: [['role' => 'user', 'content' => [$file, ['type' => 'text', 'text' => 'Bu, bir otobüs/transfer firmasının bize kestiği fatura ya da ay sonu iş dökümü. Her iş satırını aynen oku: tarih (YYYY-AA-GG), grup kodu (LUX...) varsa, güzergâh/açıklama, tutar. Toplam ve KDV satırlarını iş satırı yapma. Ondalık ayırıcı virgül olabilir (1.250,00 = 1250). Sonucu dokum aracıyla ver.']]]],
+            messages: [['role' => 'user', 'content' => [$file, ['type' => 'text', 'text' => 'Bu, bir ' . $what . ' firmasının bize kestiği fatura ya da ay sonu iş dökümü. Her iş satırını aynen oku: tarih (YYYY-AA-GG), grup kodu (LUX...) varsa, güzergâh/açıklama, tutar. Toplam ve KDV satırlarını iş satırı yapma. Ondalık ayırıcı virgül olabilir (1.250,00 = 1250). Sonucu dokum aracıyla ver.']]]],
         );
     } catch (Throwable $e) {
         throw new ApiError('Döküm okunamadı. ' . (can('users') ? '[Ayrıntı: ' . asst_error_reason($e) . ']' : 'Daha net bir fotoğrafla tekrar deneyin ya da satırları yapıştırın.'), 502);

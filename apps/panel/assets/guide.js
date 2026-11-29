@@ -160,6 +160,20 @@ window.LX_GUIDE = {
         <p>Otobüsün alışı ve satışı grubun kârına zaten eklenir. Firmalara göre iş ve kâr, Otobüs firmaları ve Raporlar sayfasının altında görünür.</p>`
     },
     {
+      title: 'Tekneler: Boğaz turu ve yat kiralama',
+      html: `
+        <p>Çalıştığımız tekne firmaları ve tekneleri üst menüdeki <b>Tekneler</b> sayfasında kart kart görünür. Firmaya tıklayınca <b>tekneleri</b> (tip, boy, gezi ve yemekli kapasite, iskele, kaptan), <b>fiyat listesi</b> (saatlik, günlük, kişi başı ya da paket) ve <b>tekne takvimi</b> açılır.</p>
+        <ul>
+          <li><b>Grubun tekne turu:</b> grubun <b>Ek hizmetler</b> bölümünde "Tekne" satırındaki <b>Planla</b>'ya basın; firma, tekne, saat, <b>süre</b>, kişi sayısı, biniş iskelesi ve menüyü girin. Fiyat listesinden seçerseniz alış kendiliğinden hesaplanır (saatlik fiyat × saat, kişi başı fiyat × kişi).</li>
+          <li><b>Otelsiz tekne rezervasyonu:</b> yalnız tekne isteyen müşteri ya da acente için <b>Tekneler → + Tekne rezervasyonu</b>. Siteden gelen "Boğaz tekne turu" talebinde <b>→ Tekne rezervasyonuna çevir</b> ile bilgiler kendiliğinden dolar. Konfirme olunca o günün kuru sabitlenir; acentenin carisine satış olarak girer.</li>
+          <li><b>Çakışma ve kapasite:</b> aynı tekne, bir işin bitişi ile diğerinin başlangıcı arasında <b>60 dakikadan az</b> olan iki işe yazılırsa iş <b>kırmızı</b> olur. Kişi sayısı teknenin kapasitesini aşarsa (menü varsa yemekli kapasite) ayrıca uyarı çıkar. <b>Boş tekne bul</b> ile istenen gün ve saatte boş olan tekneleri görürsünüz.</li>
+          <li><b>Tekne fişi ve yolcu listesi:</b> firma sayfasında tarih seçip <b>E-postayla gönder</b> ya da <b>WhatsApp mesajı</b>'na basın. "Yolcu listesiyle" işaretlenirse ad, uyruk ve pasaport no da gider; pasaportu eksik olan varsa fişte not düşülür. Fişte <b>fiyat yazmaz</b>.</li>
+          <li><b>Kaptana link:</b> her teknenin kaptan linki vardır. Kaptan panele girmeden telefondan bugünün ve sonraki 2 günün işlerini ve yolcu listesini görür.</li>
+          <li><b>Cari ve fatura kontrolü:</b> konfirme tekne işlerinin alışı firmaya borcumuzdur; ödemeleri girin, firmanın faturasını yapıştırın ya da fotoğrafını yükleyin.</li>
+        </ul>
+        <p>Eğitim bölümünde iki örnek firma ve üç örnek tekne vardır; "Mavi Rüya" teknesinde bilerek bir çakışma ve bir kapasite aşımı bırakıldı.</p>`
+    },
+    {
       title: 'Altın kurallar',
       html: `
         <ol>
