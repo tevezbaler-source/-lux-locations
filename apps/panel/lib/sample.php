@@ -175,5 +175,54 @@ function lx_load_sample(PDO $pdo): void {
     foreach (['POPESCU ANDREI', 'POPESCU MARIA', 'IONESCU ELENA', 'IONESCU MIHAI', 'DUMITRU ANA', 'DUMITRU IOAN'] as $i => $n)
         $ins('booking_guests', ['booking_id' => $B['LUX6301']['id'], 'room_no' => intdiv($i, 2) + 1, 'room_type' => 'DBL', 'name' => $n, 'pax' => 'ADL']);
     $ins('bus_payments', ['firm_id' => $F['marmara'], 'pay_date' => $d(-2), 'amount' => 250, 'currency' => 'EUR', 'method' => 'havale', 'note' => 'Eğitim: geçen ayın faturası', 'deleted' => 0] + $meta);
+
+    // Tekneler: iki firma, üç tekne (adlar örnek), fiyat listesi, grubun tekne hizmetleri ve otelsiz tekne rezervasyonları
+    $TF = [];
+    foreach ([
+        'bogazici' => ['Boğaziçi Yatçılık', 'Erkan Bey', '0532 222 33 44', 'rezervasyon@bogaziciyat.example', 'Yemekli turlarda menüyü 3 gün önce ister. Ay sonu fatura.'],
+        'gulet' => ['Marmara Gulet', 'Deniz Hanım', '0533 555 66 77', null, 'Günlük ve haftalık gulet kiralama. %30 ön ödeme.'],
+    ] as $k => [$name, $who, $tel, $mail, $note]) {
+        $TF[$k] = $ins('boat_firms', ['name' => $name, 'contact_name' => $who, 'phone' => $tel, 'whatsapp' => $tel, 'email' => $mail, 'iban' => 'TR00 0000 0000 0000 0000 0000 00', 'notes' => $note, 'active' => 1] + $meta);
+    }
+    $TB = [];
+    foreach ([
+        ['bogazici', 'Mavi Rüya', 'motoryat', 18, 40, 30, 2, 'Kuruçeşme İskelesi', 'Yusuf Demir', '0532 000 00 11', 'Açık güverte, WC, müzik sistemi'],
+        ['bogazici', 'Deniz Yıldızı', 'davet', 32, 150, 120, 0, 'Kabataş İskelesi', 'Kemal Aydın', '0532 000 00 12', 'Mutfak, DJ kabini, kapalı salon'],
+        ['gulet', 'Lodos', 'gulet', 24, 30, 24, 6, 'Bebek İskelesi', 'Rıza Koç', '0533 000 00 13', '6 kabin, mutfak, yüzme platformu'],
+    ] as [$fk, $name, $type, $len, $cap, $capD, $cab, $pier, $cpt, $ctel, $feat]) {
+        $TB[$name] = $ins('boat_boats', ['firm_id' => $TF[$fk], 'name' => $name, 'btype' => $type, 'length_m' => $len, 'capacity' => $cap, 'capacity_dinner' => $capD, 'cabins' => $cab, 'pier' => $pier,
+            'captain' => $cpt, 'captain_phone' => $ctel, 'features' => $feat, 'token' => 'e' . bin2hex(random_bytes(16)), 'active' => 1] + $meta);
+    }
+    foreach ([['bogazici', 'Mavi Rüya', 'Saatlik özel Boğaz turu', 'saat', 250, 'EUR', 2], ['bogazici', 'Deniz Yıldızı', 'Yemekli Boğaz turu (3 saat)', 'kisi', 45, 'EUR', null],
+        ['bogazici', null, 'Evlilik teklifi paketi (2 saat, süsleme dahil)', 'paket', 500, 'EUR', null], ['gulet', 'Lodos', 'Günlük gulet kiralama (8 saat)', 'gun', 1800, 'EUR', null],
+        ['gulet', 'Lodos', 'Gün batımı turu (2 saat)', 'paket', 450, 'EUR', null]] as [$fk, $bn, $svc, $unit, $price, $cur, $mh]) {
+        $ins('boat_prices', ['firm_id' => $TF[$fk], 'boat_id' => $bn ? $TB[$bn] : null, 'service' => $svc, 'unit' => $unit, 'price' => $price, 'currency' => $cur, 'min_hours' => $mh, 'date_from' => $d(-30), 'date_to' => $d(300)] + $meta);
+    }
+    // Grubun tekne hizmeti: atanmış (yemekli tur) ve henüz tekne seçilmemiş
+    $ins('booking_services', ['booking_id' => $B['LUX6301']['id'], 'kind' => 'Tekne', 'description' => 'Boğaz yemekli tekne turu', 'buy' => 2070, 'sell' => 2760, 'currency' => 'EUR',
+        'service_date' => $d(11), 'service_time' => '20:00', 'duration_min' => 180, 'pickup' => 'Kabataş İskelesi', 'pax' => 46, 'menu' => 'Balık menüsü, meşrubat dahil', 'plan_note' => 'Otelden iskeleye transfer Marmara Turizm',
+        'boat_firm_id' => $TF['bogazici'], 'boat_id' => $TB['Deniz Yıldızı']]);
+    $ins('booking_services', ['booking_id' => $B['LUX6303']['id'], 'kind' => 'Tekne', 'description' => 'Boğaz turu (yemeksiz, 2 saat)', 'buy' => 600, 'sell' => 850, 'currency' => 'EUR',
+        'service_date' => $d(11), 'service_time' => '14:00', 'duration_min' => 120, 'pax' => 50, 'plan_note' => 'EĞİTİM: tekne henüz seçilmedi']);
+    // Otelsiz tekne rezervasyonları. EĞİTİM: Mavi Rüya aynı akşam iki işe yazılmış (çakışma) ve ikinci işte kişi sayısı kapasiteyi aşıyor.
+    $tk = [
+        ['LUX6320', null, 'Ahmed Al-Rashid', '+971 50 000 0000', 'konfirme', 'Evlilik teklifi / doğum günü', 2, '19:00', 120, 2, 'Mavi Rüya', 'Kuruçeşme İskelesi', null, 'Pasta, çiçek süsleme, fotoğrafçı', 500, 900, 'Sürpriz: misafir teklifi bilmiyor',
+            [['AHMED AL-RASHID', 'BAE', 'A1234567'], ['SARA AL-RASHID', 'BAE', 'A7654321']]],
+        ['LUX6321', 'star', null, null, 'opsiyon', 'Kurumsal davet', 2, '20:30', 180, 45, 'Mavi Rüya', 'Kuruçeşme İskelesi', 'Kokteyl menüsü', null, 1500, 2200, 'EĞİTİM: aynı tekne 19:00–21:00 işinde de; 45 kişi 40 kişilik tekneye',
+            []],
+        ['LUX6322', null, 'Popescu ailesi', '+40 721 111 111', 'teklif', 'Günlük yat kiralama', 5, '10:00', 480, 12, 'Lodos', 'Bebek İskelesi', 'Öğle yemeği teknede', 'Yüzme molası', 1800, 2500, null,
+            [['POPESCU ANDREI', 'Romanya', null], ['POPESCU MARIA', 'Romanya', null]]],
+    ];
+    foreach ($tk as [$code, $ak, $cust, $ctel, $st, $kind, $day, $time, $dur, $pax, $bn, $pier, $menu, $extras, $buy, $sell, $note, $gs]) {
+        $row = ['code' => $code, 'agency_id' => $ak ? $A[$ak] : null, 'customer' => $cust, 'customer_phone' => $ctel, 'status' => $st, 'kind' => $kind, 'service_date' => $d($day), 'service_time' => $time,
+            'duration_min' => $dur, 'pax' => $pax, 'boat_firm_id' => $bn === 'Lodos' ? $TF['gulet'] : $TF['bogazici'], 'boat_id' => $TB[$bn], 'pickup' => $pier, 'menu' => $menu, 'extras' => $extras,
+            'buy' => $buy, 'sell' => $sell, 'currency' => 'EUR', 'plan_note' => $note, 'deleted' => 0] + $meta;
+        if ($st === 'konfirme') { $row['eur_try'] = 49.50; $row['usd_try'] = 42.50; }
+        if ($st === 'opsiyon') $row['option_until'] = $d(1);
+        $xid = $ins('boat_bookings', $row);
+        foreach ($gs as [$n, $nat, $pp]) $ins('boat_guests', ['boat_booking_id' => $xid, 'name' => $n, 'nationality' => $nat, 'passport' => $pp]);
+        $ins('audit_log', ['at' => $t, 'user_name' => 'Eğitim', 'entity' => 'tekne_rez', 'entity_id' => $xid, 'action' => 'ekle', 'summary' => "Örnek tekne rezervasyonu eklendi: $code"]);
+    }
+    $ins('boat_payments', ['firm_id' => $TF['bogazici'], 'pay_date' => $d(-3), 'amount' => 300, 'currency' => 'EUR', 'method' => 'havale', 'note' => 'Eğitim: ön ödeme', 'deleted' => 0] + $meta);
     $pdo->commit();
 }

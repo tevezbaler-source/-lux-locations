@@ -53,7 +53,10 @@ function talep_list(string $durum = '', string $ara = ''): array {
         $pos = array_flip($ids);
         $logs = q_all('SELECT l.id, l.request_id, l.kind, l.booking_id, l.to_addr, l.cc, l.subject, l.body, l.ok, l.error, l.user_name, l.at, b.code AS booking_code
             FROM talep_log l LEFT JOIN bookings b ON b.id = l.booking_id WHERE l.request_id IN (' . implode(',', array_fill(0, count($ids), '?')) . ') ORDER BY l.id', $ids, db_main());
-        foreach ($logs as $l) $rows[$pos[$l['request_id']]]['log'][] = $l;
+        foreach ($logs as $l) {
+            if ($l['kind'] === 'tekne') $l['booking_code'] = q_val('SELECT code FROM boat_bookings WHERE id = ?', [$l['booking_id']], db_main());
+            $rows[$pos[$l['request_id']]]['log'][] = $l;
+        }
     }
     return ['counts' => $counts, 'rows' => $rows, 'ready' => true, 'mail_ready' => mail_settings_public()['ready'],
         'notify' => can('users') ? talep_notify_get() : null] + $base;
@@ -143,8 +146,9 @@ function talep_link(array $in): array {
     if (!empty($_SESSION['egitim'])) return ['ok' => true];
     $r = talep_get((string)($in['id'] ?? ''));
     $bid = (int)($in['booking_id'] ?? 0);
-    if (!q_one('SELECT id FROM bookings WHERE id = ? AND deleted = 0', [$bid], db_main())) throw new ApiError('Grup bulunamadı.');
-    talep_log_add($r['id'], 'grup', ['booking_id' => $bid]);
+    $boat = !empty($in['tekne']);
+    if (!q_one('SELECT id FROM ' . ($boat ? 'boat_bookings' : 'bookings') . ' WHERE id = ? AND deleted = 0', [$bid], db_main())) throw new ApiError($boat ? 'Tekne rezervasyonu bulunamadı.' : 'Grup bulunamadı.');
+    talep_log_add($r['id'], $boat ? 'tekne' : 'grup', ['booking_id' => $bid]);
     talep_touch($r['id']);
     return ['ok' => true];
 }

@@ -20,6 +20,13 @@ function cari_agency(int $agencyId): array {
                 'currency' => $cur, 'debit' => round($amt, 2), 'credit' => 0];
         }
     }
+    // Otelsiz tekne rezervasyonları (konfirme / yapıldı): satış acenteye borç
+    foreach (q_all("SELECT x.id, x.code, x.kind, x.service_date, x.sell, x.currency, x.pax, t.name AS boat FROM boat_bookings x LEFT JOIN boat_boats t ON t.id = x.boat_id
+        WHERE x.agency_id = ? AND x.deleted = 0 AND x.status IN ('konfirme','kapandi') AND x.sell > 0", [$agencyId]) as $x) {
+        $rows[] = ['type' => 'satis', 'date' => $x['service_date'], 'booking_id' => null, 'boat_booking_id' => (int)$x['id'], 'code' => $x['code'] ?: 'Tekne #' . $x['id'],
+            'text' => 'Tekne: ' . $x['kind'] . ($x['boat'] ? ' · ' . $x['boat'] : '') . ' · ' . $x['service_date'] . ($x['pax'] ? ' · ' . $x['pax'] . ' kişi' : ''),
+            'currency' => $x['currency'], 'debit' => round((float)$x['sell'], 2), 'credit' => 0];
+    }
     $pays = q_all('SELECT p.*, b.code FROM payments p LEFT JOIN bookings b ON b.id = p.booking_id WHERE p.agency_id = ? AND p.deleted = 0', [$agencyId]);
     foreach ($pays as $p) {
         $rows[] = ['type' => 'tahsilat', 'id' => (int)$p['id'], 'date' => $p['pay_date'], 'booking_id' => $p['booking_id'] ? (int)$p['booking_id'] : null, 'code' => $p['code'],

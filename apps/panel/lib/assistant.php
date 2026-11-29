@@ -56,7 +56,7 @@ function asst_client(): Client {
 /* ---------------- Araçlar ---------------- */
 
 /** Okuma araçları ve not: onaysız çalışır. */
-const ASST_INSTANT = ['ara', 'otel_ozeti', 'otel_detayi', 'grup_getir', 'grup_listesi', 'acente_detayi', 'kurlar', 'notlar', 'grup_onizle', 'not_ekle', 'not_tamamla', 'gunluk_ozet', 'talepler', 'ekstre_kontrol', 'misafir_listesi', 'otobus_firmalari', 'otobus_isleri'];
+const ASST_INSTANT = ['ara', 'otel_ozeti', 'otel_detayi', 'grup_getir', 'grup_listesi', 'acente_detayi', 'kurlar', 'notlar', 'grup_onizle', 'not_ekle', 'not_tamamla', 'gunluk_ozet', 'talepler', 'ekstre_kontrol', 'misafir_listesi', 'otobus_firmalari', 'otobus_isleri', 'tekne_isleri', 'tekne_musait'];
 
 function asst_tools(): array {
     $obj = fn(array $props, array $req = []) => ['type' => 'object', 'properties' => (object)$props] + ($req ? ['required' => $req] : []);
@@ -117,6 +117,8 @@ function asst_tools(): array {
         $t('misafir_listesi', 'Bir grubun kayıtlı misafir listesini (rooming list) getirir.', $obj(['booking_id' => $int('Grup id')], ['booking_id'])),
         $t('otobus_firmalari', 'Otobüs firmaları: araçları (plaka, tip, koltuk), şoförleri ve fiyat listesi.', $obj(['firm_id' => $int('Yalnız bu firma (boşsa hepsi)')])),
         $t('otobus_isleri', 'Tarih aralığındaki transfer / tur işleri: hangi firma, araç, şoför, saat; çakışmalar. Firmaya atanmamış işleri görmek için atanmamis: true. Atama yapmadan önce hizmetin id\'sini buradan alın.', $obj(['from' => $date('Başlangıç'), 'to' => $date('Bitiş (hariç; boşsa başlangıçtan 1 gün sonra)'), 'firm_id' => $int('Yalnız bu firma'), 'atanmamis' => ['type' => 'boolean', 'description' => 'Yalnız firmaya atanmamış işler']], ['from'])),
+        $t('tekne_isleri', 'Tarih aralığındaki tekne işleri (grupların tekne hizmetleri ve otelsiz tekne rezervasyonları): hangi tekne, firma, saat, süre, kişi; çakışma ve kapasite uyarıları. Tekne atanmamış işler için atanmamis: true. Atamadan önce işin anahtarını (key) buradan alın.', $obj(['from' => $date('Başlangıç'), 'to' => $date('Bitiş (hariç; boşsa başlangıçtan 1 gün sonra)'), 'firm_id' => $int('Yalnız bu tekne firması'), 'atanmamis' => ['type' => 'boolean', 'description' => 'Yalnız tekne atanmamış işler']], ['from'])),
+        $t('tekne_musait', 'Verilen gün ve saatte hangi teknelerin boş olduğunu, kapasitelerini ve dolu olanların hangi işte olduğunu söyler (aynı tekne için işler arasında 60 dakika boşluk aranır).', $obj(['date' => $date('Gün'), 'time' => $str('Başlangıç saati SS:DD'), 'hours' => $num('Süre (saat; boşsa 3)'), 'pax' => $int('Kişi sayısı')], ['date'])),
         // Onay isteyenler
         $t('grup_olustur', 'Yeni grup açar. Kullanıcı onaylayınca kaydedilir. Siteden gelen bir talepten açılıyorsa talep_id verin; grup talebe bağlanır.', $obj($bookingFields + ['talep_id' => $str('Talepler aracından gelen talep id')], ['hotel_id', 'check_in', 'check_out', 'rooms'])),
         $t('grup_guncelle', 'Mevcut grubu değiştirir (yalnız verilen alanlar değişir). Durum değiştirmek (opsiyon, konfirme, konaklamada, kapandı) da bununla yapılır. Kullanıcı onaylayınca kaydedilir.', $obj(['booking_id' => $int('Grup id')] + $bookingFields, ['booking_id'])),
@@ -133,6 +135,10 @@ function asst_tools(): array {
             'vehicle' => $str('Araç (plaka ya da tip; firmanın listesindeki plaka yazılırsa eşleşir)'), 'driver' => $str('Şoför adı'), 'service_date' => $date('Tarih'), 'service_time' => $str('Saat SS:DD'), 'pickup' => $str('Alınacak yer'), 'dropoff' => $str('Bırakılacak yer')], ['service_id', 'firm_id'])),
         $t('otobus_fis_gonder', 'Otobüs firmasına tarih aralığındaki işlerin transfer fişini e-postayla gönderir (fiyat yazmaz). Alıcı boşsa firmanın kayıtlı e-postası.', $obj(['firm_id' => $int('Firma id'), 'from' => $date('İlk gün'), 'to' => $date('Son gün (dahil)'),
             'to_addr' => $str('Alıcı e-posta'), 'names' => ['type' => 'boolean', 'description' => 'Misafir isimleri de yazılsın'], 'message' => $str('Fişin üstüne kısa not')], ['firm_id', 'from'])),
+        $t('tekne_ata', 'Bir tekne işine (key: tekne_isleri aracından, ör. s12 ya da t3) tekne atar; tarih, saat, süre, iskele ve menü de verilebilir (fiyat değişmez).', $obj(['key' => $str('İş anahtarı (s… grup hizmeti, t… tekne rezervasyonu)'), 'boat_id' => $int('Tekne id (tekneyi kaldırmak için 0)'),
+            'service_date' => $date('Tarih'), 'service_time' => $str('Başlangıç saati SS:DD'), 'hours' => $num('Süre (saat)'), 'pickup' => $str('Biniş iskelesi'), 'menu' => $str('Menü')], ['key', 'boat_id'])),
+        $t('tekne_fis_gonder', 'Tekne firmasına tarih aralığındaki işlerin tekne fişini e-postayla gönderir (fiyat yazmaz). Alıcı boşsa firmanın kayıtlı e-postası.', $obj(['firm_id' => $int('Tekne firması id'), 'from' => $date('İlk gün'), 'to' => $date('Son gün (dahil)'),
+            'to_addr' => $str('Alıcı e-posta'), 'names' => ['type' => 'boolean', 'description' => 'Yolcu listesi de yazılsın'], 'message' => $str('Fişin üstüne kısa not')], ['firm_id', 'from'])),
         $t('kur_gir', 'Günün kurunu girer.', $obj(['rate_date' => $date('Tarih (boşsa bugün)'), 'eur_try' => $num('1 EUR kaç TL'), 'usd_try' => $num('1 USD kaç TL'), 'note' => $str('Not')], ['eur_try', 'usd_try'])),
         $t('otel_kaydet', 'Otel ekler veya günceller (hotel_id verilirse yalnız verilen alanlar değişir).', $obj(['hotel_id' => $int('Güncellenecek otel'), 'name' => $str('Ad'), 'stars' => $int('Yıldız'), 'region' => $str('Bölge'),
             'address' => $str('Adres'), 'email' => $str('Rezervasyon e-postası (virgülle birden fazla)'), 'contacts' => $str('Yetkili ve telefonlar'), 'notes' => $str('Notlar (tamamı)'), 'append_note' => $str('Notun sonuna eklenecek satır'), 'active' => ['type' => 'boolean']])),
@@ -165,13 +171,15 @@ Görevin: kullanıcının istediğini panelin araçlarıyla yapmak ve soruların
 - Siteden gelen talepleri talepler aracıyla oku. Talebi gruba çevirirken talepteki bilgileri kullan, söylenmeyen fiyatı uydurma; grup_olustur'a talep_id ver (durum teklif).
 - Otele e-posta (otel fişi) için otele_eposta aracını kullan; gönderim onay kartıyla yapılır. Alıcıyı uydurma: otelin kayıtlı e-postası yoksa kullanıcıya sor.
 - Otobüs firmaları: "yarınki transferleri kim yapıyor", "hangi işlere firma atanmadı" gibi sorularda otobus_isleri kullan. "X grubunun transferine Y firmasını ata" denirse önce otobus_isleri ile hizmetin id'sini bul, sonra otobus_ata (onay kartıyla). Firmaya fiş için otobus_fis_gonder (onay kartıyla); firmanın e-postası yoksa kullanıcıya sor.
+- Tekneler: "cumartesi akşamı hangi tekne boş", "yarınki tekne turları" gibi sorularda tekne_musait ve tekne_isleri kullan. Tekne atamak için önce tekne_isleri ile işin key'ini bul, sonra tekne_ata (onay kartıyla). Tekne firmasına fiş için tekne_fis_gonder (onay kartıyla).
 TXT;
     $ctx = "Bugün: " . date('Y-m-d') . ' (' . ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'][(int)date('w')] . ").\n"
         . "Kullanıcı: {$u['name']} (" . ROLES[$u['role']] . '). Yetkileri: ' . implode(', ', PERMS[$u['role']] ?? []) . ".\n"
         . (!empty($_SESSION['egitim']) ? "ŞU AN EĞİTİM BÖLÜMÜNDESİN: veriler örnektir, gerçek değildir.\n" : '')
         . 'Oteller: ' . (implode('; ', $hotels) ?: 'henüz yok') . "\n"
         . 'Acenteler: ' . (implode('; ', $agencies) ?: 'henüz yok') . "\n"
-        . 'Otobüs firmaları: ' . (implode('; ', array_map(fn($f) => "#{$f['id']} {$f['name']}", q_all('SELECT id, name FROM bus_firms WHERE active = 1 ORDER BY name'))) ?: 'henüz yok');
+        . 'Otobüs firmaları: ' . (implode('; ', array_map(fn($f) => "#{$f['id']} {$f['name']}", q_all('SELECT id, name FROM bus_firms WHERE active = 1 ORDER BY name'))) ?: 'henüz yok') . "\n"
+        . 'Tekneler: ' . (implode('; ', array_map(fn($b) => "#{$b['id']} {$b['name']} ({$b['firm']}" . ($b['capacity'] ? ", {$b['capacity']} kişi" : '') . ')', q_all('SELECT t.id, t.name, t.capacity, f.name AS firm FROM boat_boats t JOIN boat_firms f ON f.id = t.firm_id WHERE t.active = 1 AND f.active = 1 ORDER BY f.name, t.name'))) ?: 'henüz yok');
     return [['type' => 'text', 'text' => $rules], ['type' => 'text', 'text' => $ctx]];
 }
 
@@ -376,6 +384,21 @@ function asst_run_instant(string $name, array $in): array {
             return ['from' => $from, 'to' => $to, 'jobs' => array_map(fn($j) => ['service_id' => $j['id'], 'code' => $j['code'], 'day' => $j['day'], 'time' => $j['service_time'], 'kind' => $j['kind'], 'description' => $j['description'],
                 'hotel' => $j['hotel'], 'pickup' => $j['pickup'], 'dropoff' => $j['dropoff'], 'people' => $j['people'], 'firm' => $j['firm'], 'vehicle' => $j['vehicle'], 'driver' => $j['driver'], 'status' => $j['status'],
                 'conflicts' => $conf[$j['id']] ?? null], $jobs)];
+        case 'tekne_isleri':
+            $from = clean_date($in['from'] ?? '') ?: date('Y-m-d');
+            $to = clean_date($in['to'] ?? '') ?: date_add_days($from, 1);
+            if ($to <= $from) $to = date_add_days($from, 1);
+            if (nights_between($from, $to) > 62) throw new ApiError('En fazla 2 aylık aralık.');
+            $jobs = !empty($in['atanmamis']) ? boat_jobs(null, $from, $to, null, ['unassigned' => true]) : boat_jobs(!empty($in['firm_id']) ? (int)$in['firm_id'] : null, $from, $to);
+            $conf = boat_conflicts($from, $to);
+            return ['from' => $from, 'to' => $to, 'jobs' => array_map(fn($j) => ['key' => $j['key'], 'title' => $j['title'], 'who' => $j['who'], 'day' => $j['day'], 'time' => $j['service_time'], 'end' => $j['end_time'], 'kind' => $j['kind'],
+                'people' => $j['people'], 'boat' => $j['boat'], 'firm' => $j['firm'], 'pickup' => $j['pickup'], 'menu' => $j['menu'], 'status' => $j['status'], 'capacity_warning' => $j['cap_warn'] ?: null,
+                'conflicts' => $conf[$j['key']] ?? null], $jobs)];
+        case 'tekne_musait':
+            $day = clean_date($in['date'] ?? '') ?: date('Y-m-d');
+            $tm = preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', (string)($in['time'] ?? '')) ? (string)$in['time'] : null;
+            $h = (float)($in['hours'] ?? 0);
+            return ['date' => $day, 'boats' => boat_musait($day, $tm, $h > 0 ? (int)round($h * 60) : null, !empty($in['pax']) ? (int)$in['pax'] : null)];
     }
     throw new ApiError("Bilinmeyen araç: $name");
 }
@@ -457,6 +480,27 @@ function asst_describe(string $name, array $in): array {
             if (!empty($in['names'])) $lines[] = 'Misafir isimleriyle';
             if (!empty($in['message'])) $lines[] = 'Not: ' . $in['message'];
             break;
+        case 'tekne_ata':
+            if (!preg_match('/^([st])(\d+)$/', (string)($in['key'] ?? ''), $mm)) throw new ApiError('İş bulunamadı; önce tekne_isleri ile key alın.');
+            $jb = $mm[1] === 's' ? q_one('SELECT s.kind, s.service_date, s.service_time, b.code FROM booking_services s JOIN bookings b ON b.id = s.booking_id WHERE s.id = ?', [(int)$mm[2]])
+                : q_one('SELECT kind, service_date, service_time, code FROM boat_bookings WHERE id = ? AND deleted = 0', [(int)$mm[2]]);
+            if (!$jb) throw new ApiError('İş bulunamadı; önce tekne_isleri ile key alın.');
+            $bn = !empty($in['boat_id']) ? (q_one('SELECT t.name, f.name AS firm FROM boat_boats t JOIN boat_firms f ON f.id = t.firm_id WHERE t.id = ?', [(int)$in['boat_id']]) ?: throw new ApiError('Tekne bulunamadı.')) : null;
+            $title = 'Tekne ata: ' . ($jb['code'] ?: '') . ' · ' . $jb['kind'] . ' · ' . ($in['service_date'] ?? $jb['service_date']) . (($in['service_time'] ?? $jb['service_time']) ? ' ' . ($in['service_time'] ?? $jb['service_time']) : '');
+            $lines[] = 'Tekne: ' . ($bn ? "{$bn['name']} ({$bn['firm']})" : 'tekne kaldırılacak');
+            if (!empty($in['hours'])) $lines[] = 'Süre: ' . $in['hours'] . ' saat';
+            foreach (['pickup' => 'Biniş', 'menu' => 'Menü'] as $k => $l) if (!empty($in[$k])) $lines[] = "$l: {$in[$k]}";
+            $lines[] = 'Fiyat değişmez.';
+            break;
+        case 'tekne_fis_gonder':
+            $f = boat_firm_get((int)($in['firm_id'] ?? 0));
+            $to = $in['to'] ?? $in['from'] ?? '';
+            $title = 'Tekne fişini gönder: ' . $f['name'];
+            $lines[] = 'Tarih: ' . ($in['from'] ?? '') . ($to && $to !== ($in['from'] ?? '') ? " – $to" : '');
+            $lines[] = 'Alıcı: ' . (($in['to_addr'] ?? '') ?: ($f['email'] ?: 'KAYITLI E-POSTA YOK'));
+            if (!empty($in['names'])) $lines[] = 'Yolcu listesiyle';
+            if (!empty($in['message'])) $lines[] = 'Not: ' . $in['message'];
+            break;
         case 'kur_gir': $title = 'Kur gir'; $lines[] = ($in['rate_date'] ?? date('Y-m-d')) . ': 1 € = ' . ($in['eur_try'] ?? '?') . ' TL, 1 $ = ' . ($in['usd_try'] ?? '?') . ' TL'; break;
         case 'otel_kaydet': $title = !empty($in['hotel_id']) ? 'Oteli güncelle: ' . $hn($in['hotel_id']) : 'Yeni otel: ' . ($in['name'] ?? ''); foreach ($in as $k => $v) if (!in_array($k, ['hotel_id'], true)) $lines[] = $kv($k, $v); break;
         case 'sozlesme_kaydet': $title = (!empty($in['rate_id']) ? 'Sözleşme fiyatını güncelle: ' : 'Sözleşme fiyatı ekle: ') . $hn($in['hotel_id'] ?? null); foreach ($in as $k => $v) if (!in_array($k, ['hotel_id', 'rate_id'], true)) $lines[] = $kv($k, $v); break;
@@ -519,6 +563,18 @@ function asst_run_confirmed(string $name, array $in): array {
             if ($to === '') throw new ApiError('Firmanın kayıtlı e-postası yok; alıcıyı söyleyin.');
             $r = bus_fis_gonder(['firm_id' => (int)$f['id'], 'from' => $in['from'], 'to' => ($in['to'] ?? '') ?: $in['from'], 'to_addr' => $to, 'names' => !empty($in['names']), 'message' => $in['message'] ?? '']);
             return ['ok' => true, 'link' => '#/otobus/' . $f['id'], 'done_summary' => 'Transfer fişi gönderildi: ' . $f['name'] . (!empty($r['egitim']) ? ' (eğitim: gerçekte gitmedi)' : '')];
+        case 'tekne_ata':
+            $a = ['key' => (string)$in['key'], 'boat_id' => !empty($in['boat_id']) ? (int)$in['boat_id'] : null] + array_intersect_key($in, array_flip(['service_date', 'service_time', 'pickup', 'menu']));
+            if (!empty($in['hours'])) $a['duration_min'] = (int)round((float)$in['hours'] * 60);
+            $r = boat_assign($a);
+            $lk = $r['key'][0] === 't' ? '#/tekne-rez/' . substr($r['key'], 1) : '#/grup/' . (int)q_val('SELECT booking_id FROM booking_services WHERE id = ?', [(int)substr($r['key'], 1)]);
+            return ['ok' => true, 'conflicts' => $r['conflicts'] ?? [], 'link' => $lk, 'done_summary' => 'Tekne atandı' . (!empty($r['boat']) ? ': ' . $r['boat'] : '') . (!empty($r['conflicts']) ? ' (dikkat: çakışma/kapasite uyarısı var)' : '')];
+        case 'tekne_fis_gonder':
+            $f = boat_firm_get((int)$in['firm_id']);
+            $to = ($in['to_addr'] ?? '') ?: (string)$f['email'];
+            if ($to === '') throw new ApiError('Firmanın kayıtlı e-postası yok; alıcıyı söyleyin.');
+            $r = boat_fis_gonder(['firm_id' => (int)$f['id'], 'from' => $in['from'], 'to' => ($in['to'] ?? '') ?: $in['from'], 'to_addr' => $to, 'names' => !empty($in['names']), 'message' => $in['message'] ?? '']);
+            return ['ok' => true, 'link' => '#/tekneler/' . $f['id'], 'done_summary' => 'Tekne fişi gönderildi: ' . $f['name'] . (!empty($r['egitim']) ? ' (eğitim: gerçekte gitmedi)' : '')];
         case 'kur_gir':
             $r = fx_save($in);
             return ['ok' => true, 'link' => '#/kurlar', 'done_summary' => "Kur girildi: {$r['rate_date']}"];

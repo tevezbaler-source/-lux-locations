@@ -48,7 +48,7 @@ function update_row(string $table, int $id, array $data, ?int $version): void {
 }
 
 function audit_entity(string $table): string {
-    return ['bookings' => 'grup', 'hotels' => 'otel', 'agencies' => 'acente', 'hotel_rates' => 'sozlesme', 'hotel_allotments' => 'kontenjan', 'fx_rates' => 'kur', 'users' => 'user', 'bus_firms' => 'otobus'][$table] ?? $table;
+    return ['bookings' => 'grup', 'hotels' => 'otel', 'agencies' => 'acente', 'hotel_rates' => 'sozlesme', 'hotel_allotments' => 'kontenjan', 'fx_rates' => 'kur', 'users' => 'user', 'bus_firms' => 'otobus', 'boat_firms' => 'tekne', 'boat_bookings' => 'tekne_rez'][$table] ?? $table;
 }
 
 /* ---------------- Oteller ---------------- */
@@ -227,6 +227,9 @@ function agencies_list(): array {
         $sales[$b['agency_id']][$cur] = ($sales[$b['agency_id']][$cur] ?? 0) + $c['sell_net'];
         foreach ($c['services'] as $sc => $v) if ($v['sell']) $sales[$b['agency_id']][$sc] = ($sales[$b['agency_id']][$sc] ?? 0) + $v['sell'];
     }
+    // Otelsiz tekne rezervasyonlarının satışı da acente bakiyesine girer
+    try { foreach (q_all("SELECT agency_id, currency, SUM(sell) AS t FROM boat_bookings WHERE deleted = 0 AND agency_id IS NOT NULL AND status IN ('konfirme','kapandi') GROUP BY agency_id, currency") as $x)
+        $sales[$x['agency_id']][$x['currency']] = ($sales[$x['agency_id']][$x['currency']] ?? 0) + (float)$x['t']; } catch (PDOException $e) { /* eski şema */ }
     $paid = [];
     foreach (q_all('SELECT agency_id, currency, SUM(amount) AS t FROM payments WHERE deleted = 0 GROUP BY agency_id, currency') as $p) $paid[$p['agency_id']][$p['currency']] = (float)$p['t'];
     foreach ($rows as &$r) {
@@ -350,7 +353,8 @@ function audit_diff(?string $old, ?string $new): array {
         'rooms' => 'Odalar', 'free' => 'Free', 'services' => 'Ek hizmetler',
         'name' => 'Ad', 'stars' => 'Yıldız', 'region' => 'Bölge', 'address' => 'Adres', 'contacts' => 'İletişim', 'active' => 'Aktif',
         'service_date' => 'Tarih', 'service_time' => 'Saat', 'pickup' => 'Alınacak yer', 'dropoff' => 'Bırakılacak yer', 'pax' => 'Kişi', 'vehicle' => 'Araç', 'driver' => 'Şoför',
-        'guide' => 'Rehber', 'plan_note' => 'Plan notu', 'bus_firm_id' => 'Otobüs firması', 'contact_name' => 'Yetkili', 'phone' => 'Telefon', 'whatsapp' => 'WhatsApp',
+        'guide' => 'Rehber', 'plan_note' => 'Plan notu', 'bus_firm_id' => 'Otobüs firması', 'boat_firm_id' => 'Tekne firması', 'boat_id' => 'Tekne', 'duration_min' => 'Süre (dk)', 'menu' => 'Menü',
+        'customer' => 'Müşteri', 'customer_phone' => 'Müşteri telefonu', 'customer_email' => 'Müşteri e-postası', 'kind' => 'Hizmet', 'extras' => 'Ekstralar', 'buy' => 'Alış', 'sell' => 'Satış', 'currency' => 'Para', 'contact_name' => 'Yetkili', 'phone' => 'Telefon', 'whatsapp' => 'WhatsApp',
         'email' => 'E-posta', 'tax_info' => 'Vergi bilgisi', 'iban' => 'IBAN'];
     $out = [];
     foreach ($b as $k => $v) {
@@ -363,7 +367,10 @@ function audit_diff(?string $old, ?string $new): array {
             if ($k === 'rooms' && is_array($x)) return implode(', ', array_map(fn($r) => "{$r['qty']} {$r['room_type']} " . ($r['buy_price'] ?? '?') . '/' . ($r['sell_price'] ?? '?'), $x)) ?: '—';
             if ($k === 'free' && is_array($x)) return implode(', ', array_map(fn($r) => ($r['direction'] === 'in' ? 'al ' : 'ver ') . "{$r['qty']} {$r['room_type']}", $x)) ?: '—';
             if ($k === 'services' && is_array($x)) return implode(', ', array_map(fn($r) => "{$r['kind']} " . ($r['buy'] ?? '') . '/' . ($r['sell'] ?? '') . " {$r['currency']}"
-                . (!empty($r['bus_firm_id']) ? ' · ' . (q_val('SELECT name FROM bus_firms WHERE id = ?', [$r['bus_firm_id']]) ?? 'firma') : ''), $x)) ?: '—';
+                . (!empty($r['bus_firm_id']) ? ' · ' . (q_val('SELECT name FROM bus_firms WHERE id = ?', [$r['bus_firm_id']]) ?? 'firma') : '')
+                . (!empty($r['boat_id']) ? ' · ' . (q_val('SELECT name FROM boat_boats WHERE id = ?', [$r['boat_id']]) ?? 'tekne') : ''), $x)) ?: '—';
+            if ($k === 'boat_firm_id') return (string)(q_val('SELECT name FROM boat_firms WHERE id = ?', [$x]) ?? $x);
+            if ($k === 'boat_id') return (string)(q_val('SELECT name FROM boat_boats WHERE id = ?', [$x]) ?? $x);
             if ($k === 'bus_firm_id') return (string)(q_val('SELECT name FROM bus_firms WHERE id = ?', [$x]) ?? $x);
             if ($k === 'status') return STATUSES[$x] ?? $x;
             if ($k === 'hotel_id') return (string)(q_val('SELECT name FROM hotels WHERE id = ?', [$x]) ?? $x);
@@ -380,6 +387,8 @@ function next_code(): string {
     foreach (q_all("SELECT code FROM bookings WHERE code IS NOT NULL") as $r) {
         if (preg_match('/(\d+)/', $r['code'], $m)) $max = max($max, (int)$m[1]);
     }
+    // Otelsiz tekne rezervasyonları da aynı LUX numaralarını kullanır
+    try { foreach (q_all("SELECT code FROM boat_bookings WHERE code IS NOT NULL AND deleted = 0") as $r) if (preg_match('/(\d+)/', $r['code'], $m)) $max = max($max, (int)$m[1]); } catch (PDOException $e) { /* eski şema */ }
     return 'LUX' . ($max + 1);
 }
 
@@ -435,7 +444,7 @@ function booking_input(array $in): array {
 }
 
 /** Transfer/tur planı alanları (fiyattan bağımsız; konfirme grupta da değişebilir). */
-const SERVICE_PLAN_COLS = 'service_date, service_time, pickup, dropoff, pax, vehicle, driver, guide, plan_note, bus_firm_id, bus_vehicle_id, bus_driver_id';
+const SERVICE_PLAN_COLS = 'service_date, service_time, pickup, dropoff, pax, vehicle, driver, guide, plan_note, bus_firm_id, bus_vehicle_id, bus_driver_id, boat_firm_id, boat_id, duration_min, menu';
 function service_plan_input(array $s): array {
     $t = trim((string)($s['service_time'] ?? ''));
     if ($t !== '' && !preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $t)) throw new ApiError("Saat SS:DD biçiminde olmalı: $t");
@@ -443,7 +452,25 @@ function service_plan_input(array $s): array {
     $d = ['service_date' => clean_date($s['service_date'] ?? ''), 'service_time' => $t ?: null, 'pickup' => clean_str($s['pickup'] ?? null, 160), 'dropoff' => clean_str($s['dropoff'] ?? null, 160),
         'pax' => $pax !== null && $pax > 0 ? $pax : null, 'vehicle' => clean_str($s['vehicle'] ?? null, 80), 'driver' => clean_str($s['driver'] ?? null, 120), 'guide' => clean_str($s['guide'] ?? null, 120),
         'plan_note' => clean_str($s['plan_note'] ?? null, 255)];
-    return $d + service_bus_ids(clean_int($s['bus_firm_id'] ?? null), $d['vehicle'], $d['driver']);
+    return $d + service_bus_ids(clean_int($s['bus_firm_id'] ?? null), $d['vehicle'], $d['driver'])
+        + service_boat_ids(clean_int($s['boat_firm_id'] ?? null), clean_int($s['boat_id'] ?? null), $s['duration_min'] ?? null, $s['menu'] ?? null);
+}
+
+/** Tekne ataması: firma ve tekne (tekne firmaya ait olmalı), süre dakika olarak, menü. Tekne seçilince firma tekneden gelir. */
+function service_boat_ids(?int $firm, ?int $boat, $dur, $menu): array {
+    $dur = clean_int($dur === '' ? null : $dur);
+    if ($dur !== null && ($dur < 15 || $dur > 24 * 60 * 7)) throw new ApiError('Tekne süresi 15 dakika ile 7 gün arasında olmalı.');
+    $d = ['boat_firm_id' => null, 'boat_id' => null, 'duration_min' => $dur, 'menu' => clean_str($menu, 255)];
+    if ($boat) {
+        $bt = q_one('SELECT id, firm_id FROM boat_boats WHERE id = ?', [$boat]);
+        if (!$bt) throw new ApiError('Seçilen tekne bulunamadı; sayfayı yenileyin.');
+        if ($firm && (int)$bt['firm_id'] !== $firm) throw new ApiError('Seçilen tekne bu firmanın değil.');
+        $d['boat_id'] = (int)$bt['id']; $d['boat_firm_id'] = (int)$bt['firm_id'];
+    } elseif ($firm) {
+        if (!q_one('SELECT id FROM boat_firms WHERE id = ?', [$firm])) throw new ApiError('Seçilen tekne firması bulunamadı; sayfayı yenileyin.');
+        $d['boat_firm_id'] = $firm;
+    }
+    return $d;
 }
 
 /** Otobüs firması seçildiyse araç ve şoför yazısını firmanın listesiyle eşleştirir (plaka / ad yazıda geçiyorsa). */

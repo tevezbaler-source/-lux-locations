@@ -377,6 +377,8 @@ tr.unplanned td:first-child, tr.unplanned td:nth-child(2) { opacity: 1; }
 /* Otobüs firmaları */
 .cover.bus { background: #1d3446 url('otobus-kart.jpg') center / cover no-repeat; position: relative; }
 .hhead .cover.bus { aspect-ratio: 16 / 9; }
+.cover.boat { background: #1d3446 url('tekne-kart.jpg') center / cover no-repeat; position: relative; }
+.hhead .cover.boat { aspect-ratio: 16 / 9; }
 .bcard .cover.bus span { position: absolute; left: 0; right: 0; bottom: 0; padding: 18px 12px 8px; color: #fff; font-weight: 700; font-size: 15px; text-shadow: 0 1px 3px rgba(0,0,0,.6); background: linear-gradient(transparent, rgba(10,20,30,.75)); }
 table.bcal { table-layout: fixed; min-width: 900px; }
 table.bcal th { font-size: 12px; text-align: center; padding: 4px 2px; }
