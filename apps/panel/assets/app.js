@@ -423,9 +423,8 @@
     if (!flags.length && s.groups) flags.push('<span class="flag ok">Tamam</span>');
     const cls = (s.errors || s.over_nights || s.profit_eur < 0) ? 'f-err' : (s.pending || s.unknown) ? 'f-warn' : s.groups ? 'f-ok' : '';
     const pct = s.max_allotment ? Math.min(100, Math.round(100 * s.max_reserved / s.max_allotment)) : (s.max_reserved ? 100 : 0);
-    const initials = h.name.split(/\s+/).filter((w) => !/^(hotel|otel|the)$/i.test(w)).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
     return `<div class="hcard ${cls}" data-id="${h.id}" tabindex="0">
-      ${h.cover ? `<div class="cover" style="background-image:url('${esc(encodeURI(h.cover))}')" role="img" aria-label="${esc(h.name)}"></div>` : `<div class="cover none">${esc(initials)}</div>`}
+      ${h.cover ? `<div class="cover" style="background-image:url('${esc(encodeURI(h.cover))}')" role="img" aria-label="${esc(h.name)}"></div>` : `<div class="cover none" role="img" aria-label="${esc(h.name)}" title="Bu otelin fotoğrafı yok"></div>`}
       <div><div class="name">${esc(h.name)} ${h.stars ? `<span class="muted small">${starStr(h.stars)}</span>` : ''}</div>
         <div class="meta">${esc(h.region || '')} · ${s.groups} grup</div></div>
       <div><div class="sub"><span>En dolu gece: <b>${s.max_reserved}</b>${s.max_allotment !== null ? ` / ${s.max_allotment} oda` : ' oda (kontenjan yok)'}</span></div>

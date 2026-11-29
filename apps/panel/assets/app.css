@@ -97,7 +97,7 @@ table.edit input, table.edit select { width: 100%; }
 .hcard.f-err { border-top-color: var(--err); }
 .hcard .name { font-weight: 700; font-size: 15px; }
 .hcard .cover { margin: -14px -14px 2px; aspect-ratio: 16 / 9; background: #e9eef2 center / cover no-repeat; border-radius: 0; }
-.hcard .cover.none { display: flex; align-items: center; justify-content: center; color: #9aa5af; font-size: 28px; font-weight: 700; letter-spacing: 1px; }
+.hcard .cover.none { background-image: url('otel-kart.jpg'); }
 .hhead { display: flex; gap: 14px; align-items: center; }
 .hhead .cover { width: 140px; aspect-ratio: 4 / 3; border-radius: 10px; background: #e9eef2 center / cover no-repeat; flex: none; }
 .hcard .meta { font-size: 12px; color: var(--muted); }
