@@ -120,5 +120,60 @@ function lx_load_sample(PDO $pdo): void {
         }
         $ins('audit_log', ['at' => $t, 'user_name' => 'Eğitim', 'entity' => 'grup', 'entity_id' => $bid, 'action' => 'ekle', 'summary' => "Örnek grup eklendi: $code"]);
     }
+
+    // Otobüs firmaları: araçlar, şoförler, fiyat listesi ve gruplara atanmış transfer / turlar
+    $F = [];
+    foreach ([
+        'marmara' => ['Marmara Turizm Taşımacılık', 'Kadir Bey', '0532 111 22 33', 'operasyon@marmaratasima.example', 'Ay sonu fatura keser, 30 gün vadeli. Havalimanı transferinde 1 saat bekleme dahil.'],
+        'bogaz' => ['Boğaziçi VIP Transfer', 'Selin Hanım', '0533 444 55 66', 'rezervasyon@bogazicivip.example', 'Küçük gruplar ve VIP araçlar. Peşin çalışır.'],
+        'anadolu' => ['Anadolu Otobüs İşletmesi', 'Hüseyin Bey', '0542 777 88 99', null, 'Şehirlerarası ve uzun turlar.'],
+    ] as $k => [$name, $who, $tel, $mail, $note]) {
+        $F[$k] = $ins('bus_firms', ['name' => $name, 'contact_name' => $who, 'phone' => $tel, 'whatsapp' => $tel, 'email' => $mail, 'iban' => 'TR00 0000 0000 0000 0000 0000 00', 'notes' => $note, 'active' => 1] + $meta);
+    }
+    $V = [];
+    foreach ([['marmara', '34 MRT 46', 'otobus', 46, 2022], ['marmara', '34 MRT 27', 'midibus', 27, 2021], ['marmara', '34 MRT 16', 'minibus', 16, 2023],
+        ['bogaz', '34 VIP 07', 'vip', 10, 2024], ['bogaz', '34 BVT 12', 'vito', 7, 2023], ['anadolu', '06 ANA 54', 'otobus', 54, 2020]] as [$fk, $plate, $type, $seats, $year]) {
+        $V[$plate] = $ins('bus_vehicles', ['firm_id' => $F[$fk], 'plate' => $plate, 'vtype' => $type, 'seats' => $seats, 'model_year' => $year, 'active' => 1] + $meta);
+    }
+    $D = [];
+    foreach ([['marmara', 'Mehmet Yılmaz', '0532 000 00 01', 'Türkçe, biraz İngilizce'], ['marmara', 'Ali Demir', '0532 000 00 02', 'Türkçe'], ['bogaz', 'Murat Kaya', '0533 000 00 03', 'Türkçe, İngilizce, Arapça'],
+        ['anadolu', 'Hasan Çelik', '0542 000 00 04', 'Türkçe']] as [$fk, $name, $tel, $lang]) {
+        $D[$name] = $ins('bus_drivers', ['firm_id' => $F[$fk], 'name' => $name, 'phone' => $tel, 'languages' => $lang, 'token' => 'e' . bin2hex(random_bytes(16)), 'active' => 1] + $meta);
+    }
+    foreach ([['marmara', 'IST Havalimanı → Laleli otelleri', 'otobus', 250, 'EUR'], ['marmara', 'IST Havalimanı → Laleli otelleri', 'midibus', 180, 'EUR'], ['marmara', 'SAW Havalimanı → Laleli otelleri', 'otobus', 300, 'EUR'],
+        ['marmara', 'Tam gün şehir turu (10 saat)', 'otobus', 320, 'EUR'], ['marmara', 'Yarım gün şehir turu (5 saat)', 'midibus', 190, 'EUR'],
+        ['bogaz', 'IST Havalimanı → Sultanahmet', 'vito', 60, 'EUR'], ['bogaz', 'IST Havalimanı → Sultanahmet', 'vip', 95, 'EUR'],
+        ['anadolu', 'İstanbul → Bursa günübirlik', 'otobus', 650, 'EUR']] as [$fk, $route, $type, $price, $cur]) {
+        $ins('bus_prices', ['firm_id' => $F[$fk], 'route' => $route, 'vtype' => $type, 'price' => $price, 'currency' => $cur, 'date_from' => $d(-30), 'date_to' => $d(200)] + $meta);
+    }
+    $B = []; foreach ($pdo->query('SELECT id, code, check_in, check_out FROM bookings') as $r) $B[$r['code']] = $r;
+    $pdo->prepare("UPDATE booking_services SET bus_firm_id = ?, bus_vehicle_id = ?, bus_driver_id = ?, vehicle = ?, driver = ? WHERE booking_id = ? AND kind = 'Transfer'")
+        ->execute([$F['marmara'], $V['34 MRT 46'], $D['Mehmet Yılmaz'], '34 MRT 46 · Otobüs 46 kişilik', 'Mehmet Yılmaz 0532 000 00 01', $B['LUX6304']['id']]);
+    $srv = [
+        // [grup, tür, açıklama, alış, satış, gün (giriş/çıkış/+n), saat, nereden, nereye, kişi, firma, plaka, şoför, not]
+        ['LUX6301', 'Transfer', 'Geliş transferi', 250, 330, 'in', '10:30', 'İstanbul Havalimanı (IST)', 'İlkbal Deluxe Hotel', 46, 'marmara', '34 MRT 46', 'Mehmet Yılmaz', 'Rehber çıkışta karşılar'],
+        ['LUX6301', 'Tur', 'Tam gün şehir turu', 320, 450, 1, '09:00', 'İlkbal Deluxe Hotel', 'Sultanahmet - Kapalıçarşı', 46, 'marmara', '34 MRT 46', 'Mehmet Yılmaz', null],
+        ['LUX6301', 'Transfer', 'Dönüş transferi', 250, 330, 'out', '06:00', 'İlkbal Deluxe Hotel', 'İstanbul Havalimanı (IST)', 46, 'marmara', null, null, 'Araç henüz belli değil'],
+        // Eğitim: aynı araç ve şoför 11:00'de başka bir işe de yazılmış (çakışma uyarısı)
+        ['LUX6303', 'Transfer', 'Geliş transferi', 250, 300, 'in', '11:15', 'İstanbul Havalimanı (IST)', 'New Emin Hotel', 50, 'marmara', '34 MRT 46', 'Mehmet Yılmaz', 'EĞİTİM: aynı otobüs LUX6302 işinde de yazılı'],
+        ['LUX6302', 'Transfer', 'Geliş transferi', 180, 240, 'in', '12:00', 'İstanbul Havalimanı (IST)', 'Ramada Hotel Grand Bazaar', 25, 'marmara', '34 MRT 46', 'Mehmet Yılmaz', null],
+        ['LUX6305', 'Transfer', 'VIP karşılama (lider)', 95, 140, 'in', '15:40', 'İstanbul Havalimanı (IST)', 'İstanbul Royal Hotel', 4, 'bogaz', '34 VIP 07', 'Murat Kaya', null],
+        ['LUX6305', 'Tur', 'Bursa günübirlik', 650, 900, 2, '08:00', 'İstanbul Royal Hotel', 'Bursa', 50, 'anadolu', '06 ANA 54', 'Hasan Çelik', null],
+        ['LUX6306', 'Transfer', 'Geliş transferi', 300, 380, 'in', '13:00', 'Sabiha Gökçen (SAW)', 'Büyük Şahinler Hotel', 30, null, null, null, 'Firma henüz seçilmedi'],
+    ];
+    $plateLabel = ['34 MRT 46' => '34 MRT 46 · Otobüs 46 kişilik', '34 VIP 07' => '34 VIP 07 · VIP 10 kişilik', '06 ANA 54' => '06 ANA 54 · Otobüs 54 kişilik'];
+    $drvTel = ['Mehmet Yılmaz' => '0532 000 00 01', 'Murat Kaya' => '0533 000 00 03', 'Hasan Çelik' => '0542 000 00 04'];
+    foreach ($srv as [$code, $kind, $desc, $buy, $sell, $when, $time, $from, $to, $pax, $fk, $plate, $drv, $note]) {
+        $b = $B[$code];
+        $day = $when === 'in' ? $b['check_in'] : ($when === 'out' ? $b['check_out'] : date('Y-m-d', strtotime($b['check_in'] . " +$when day")));
+        $ins('booking_services', ['booking_id' => $b['id'], 'kind' => $kind, 'description' => $desc, 'buy' => $buy, 'sell' => $sell, 'currency' => 'EUR', 'service_date' => $day, 'service_time' => $time,
+            'pickup' => $from, 'dropoff' => $to, 'pax' => $pax, 'vehicle' => $plate ? $plateLabel[$plate] : null, 'driver' => $drv ? "$drv {$drvTel[$drv]}" : null, 'plan_note' => $note,
+            'bus_firm_id' => $fk ? $F[$fk] : null, 'bus_vehicle_id' => $plate ? $V[$plate] : null, 'bus_driver_id' => $drv ? $D[$drv] : null]);
+    }
+    // Şoför linkinde ve transfer fişinde görünsün diye bir grubun uçuş bilgisi ve birkaç misafiri
+    $ins('booking_extra', ['booking_id' => $B['LUX6301']['id'], 'contact_name' => 'Andrei Popescu (grup lideri) +40 721 000 000', 'nationality' => 'Romanya', 'arrival_info' => 'TK1042 Bükreş 09:55', 'departure_info' => 'TK1041 07:55', 'updated_at' => $t]);
+    foreach (['POPESCU ANDREI', 'POPESCU MARIA', 'IONESCU ELENA', 'IONESCU MIHAI', 'DUMITRU ANA', 'DUMITRU IOAN'] as $i => $n)
+        $ins('booking_guests', ['booking_id' => $B['LUX6301']['id'], 'room_no' => intdiv($i, 2) + 1, 'room_type' => 'DBL', 'name' => $n, 'pax' => 'ADL']);
+    $ins('bus_payments', ['firm_id' => $F['marmara'], 'pay_date' => $d(-2), 'amount' => 250, 'currency' => 'EUR', 'method' => 'havale', 'note' => 'Eğitim: geçen ayın faturası', 'deleted' => 0] + $meta);
     $pdo->commit();
 }

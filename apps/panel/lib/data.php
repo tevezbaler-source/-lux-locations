@@ -48,7 +48,7 @@ function update_row(string $table, int $id, array $data, ?int $version): void {
 }
 
 function audit_entity(string $table): string {
-    return ['bookings' => 'grup', 'hotels' => 'otel', 'agencies' => 'acente', 'hotel_rates' => 'sozlesme', 'hotel_allotments' => 'kontenjan', 'fx_rates' => 'kur', 'users' => 'user'][$table] ?? $table;
+    return ['bookings' => 'grup', 'hotels' => 'otel', 'agencies' => 'acente', 'hotel_rates' => 'sozlesme', 'hotel_allotments' => 'kontenjan', 'fx_rates' => 'kur', 'users' => 'user', 'bus_firms' => 'otobus'][$table] ?? $table;
 }
 
 /* ---------------- Oteller ---------------- */
@@ -348,10 +348,13 @@ function audit_diff(?string $old, ?string $new): array {
         'buy_cur' => 'Alış dövizi', 'sell_cur' => 'Satış dövizi', 'sell_mode' => 'Satış şekli', 'eur_try' => 'EUR kuru', 'usd_try' => 'USD kuru',
         'buy_note' => 'Alış notu', 'notes' => 'Notlar', 'board' => 'Pansiyon', 'cancel_reason' => 'İptal nedeni',
         'rooms' => 'Odalar', 'free' => 'Free', 'services' => 'Ek hizmetler',
-        'name' => 'Ad', 'stars' => 'Yıldız', 'region' => 'Bölge', 'address' => 'Adres', 'contacts' => 'İletişim', 'active' => 'Aktif'];
+        'name' => 'Ad', 'stars' => 'Yıldız', 'region' => 'Bölge', 'address' => 'Adres', 'contacts' => 'İletişim', 'active' => 'Aktif',
+        'service_date' => 'Tarih', 'service_time' => 'Saat', 'pickup' => 'Alınacak yer', 'dropoff' => 'Bırakılacak yer', 'pax' => 'Kişi', 'vehicle' => 'Araç', 'driver' => 'Şoför',
+        'guide' => 'Rehber', 'plan_note' => 'Plan notu', 'bus_firm_id' => 'Otobüs firması', 'contact_name' => 'Yetkili', 'phone' => 'Telefon', 'whatsapp' => 'WhatsApp',
+        'email' => 'E-posta', 'tax_info' => 'Vergi bilgisi', 'iban' => 'IBAN'];
     $out = [];
     foreach ($b as $k => $v) {
-        if (in_array($k, ['version', 'updated_at', 'updated_by', 'created_at', 'created_by', 'id'], true)) continue;
+        if (in_array($k, ['version', 'updated_at', 'updated_by', 'created_at', 'created_by', 'id', 'bus_vehicle_id', 'bus_driver_id'], true)) continue;
         $ov = $a[$k] ?? null;
         $norm = fn($x) => is_array($x) ? json_encode($x, JSON_UNESCAPED_UNICODE) : (is_numeric($x) ? (string)(float)$x : (string)$x);
         if ($norm($ov) === $norm($v)) continue;
@@ -359,7 +362,9 @@ function audit_diff(?string $old, ?string $new): array {
             if ($x === null || $x === '') return '—';
             if ($k === 'rooms' && is_array($x)) return implode(', ', array_map(fn($r) => "{$r['qty']} {$r['room_type']} " . ($r['buy_price'] ?? '?') . '/' . ($r['sell_price'] ?? '?'), $x)) ?: '—';
             if ($k === 'free' && is_array($x)) return implode(', ', array_map(fn($r) => ($r['direction'] === 'in' ? 'al ' : 'ver ') . "{$r['qty']} {$r['room_type']}", $x)) ?: '—';
-            if ($k === 'services' && is_array($x)) return implode(', ', array_map(fn($r) => "{$r['kind']} " . ($r['buy'] ?? '') . '/' . ($r['sell'] ?? '') . " {$r['currency']}", $x)) ?: '—';
+            if ($k === 'services' && is_array($x)) return implode(', ', array_map(fn($r) => "{$r['kind']} " . ($r['buy'] ?? '') . '/' . ($r['sell'] ?? '') . " {$r['currency']}"
+                . (!empty($r['bus_firm_id']) ? ' · ' . (q_val('SELECT name FROM bus_firms WHERE id = ?', [$r['bus_firm_id']]) ?? 'firma') : ''), $x)) ?: '—';
+            if ($k === 'bus_firm_id') return (string)(q_val('SELECT name FROM bus_firms WHERE id = ?', [$x]) ?? $x);
             if ($k === 'status') return STATUSES[$x] ?? $x;
             if ($k === 'hotel_id') return (string)(q_val('SELECT name FROM hotels WHERE id = ?', [$x]) ?? $x);
             if ($k === 'agency_id') return (string)(q_val('SELECT name FROM agencies WHERE id = ?', [$x]) ?? $x);
@@ -430,14 +435,33 @@ function booking_input(array $in): array {
 }
 
 /** Transfer/tur planı alanları (fiyattan bağımsız; konfirme grupta da değişebilir). */
-const SERVICE_PLAN_COLS = 'service_date, service_time, pickup, dropoff, pax, vehicle, driver, guide, plan_note';
+const SERVICE_PLAN_COLS = 'service_date, service_time, pickup, dropoff, pax, vehicle, driver, guide, plan_note, bus_firm_id, bus_vehicle_id, bus_driver_id';
 function service_plan_input(array $s): array {
     $t = trim((string)($s['service_time'] ?? ''));
     if ($t !== '' && !preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $t)) throw new ApiError("Saat SS:DD biçiminde olmalı: $t");
     $pax = clean_int($s['pax'] ?? null);
-    return ['service_date' => clean_date($s['service_date'] ?? ''), 'service_time' => $t ?: null, 'pickup' => clean_str($s['pickup'] ?? null, 160), 'dropoff' => clean_str($s['dropoff'] ?? null, 160),
+    $d = ['service_date' => clean_date($s['service_date'] ?? ''), 'service_time' => $t ?: null, 'pickup' => clean_str($s['pickup'] ?? null, 160), 'dropoff' => clean_str($s['dropoff'] ?? null, 160),
         'pax' => $pax !== null && $pax > 0 ? $pax : null, 'vehicle' => clean_str($s['vehicle'] ?? null, 80), 'driver' => clean_str($s['driver'] ?? null, 120), 'guide' => clean_str($s['guide'] ?? null, 120),
         'plan_note' => clean_str($s['plan_note'] ?? null, 255)];
+    return $d + service_bus_ids(clean_int($s['bus_firm_id'] ?? null), $d['vehicle'], $d['driver']);
+}
+
+/** Otobüs firması seçildiyse araç ve şoför yazısını firmanın listesiyle eşleştirir (plaka / ad yazıda geçiyorsa). */
+function service_bus_ids(?int $firm, ?string $vehicle, ?string $driver): array {
+    if (!$firm) return ['bus_firm_id' => null, 'bus_vehicle_id' => null, 'bus_driver_id' => null];
+    if (!q_one('SELECT id FROM bus_firms WHERE id = ?', [$firm])) throw new ApiError('Seçilen otobüs firması bulunamadı; sayfayı yenileyin.');
+    $vid = null; $did = null;
+    $v = norm_name((string)$vehicle);
+    if ($v !== '') foreach (q_all('SELECT id, plate FROM bus_vehicles WHERE firm_id = ? ORDER BY active DESC, id', [$firm]) as $r) {
+        $p = norm_name((string)$r['plate']);
+        if ($p !== '' && str_contains($v, $p)) { $vid = (int)$r['id']; break; }
+    }
+    $n = norm_name((string)$driver);
+    if ($n !== '') foreach (q_all('SELECT id, name FROM bus_drivers WHERE firm_id = ? ORDER BY active DESC, id', [$firm]) as $r) {
+        $p = norm_name((string)$r['name']);
+        if ($p !== '' && str_contains($n, $p)) { $did = (int)$r['id']; break; }
+    }
+    return ['bus_firm_id' => $firm, 'bus_vehicle_id' => $vid, 'bus_driver_id' => $did];
 }
 
 function price_signature(array $b): string {

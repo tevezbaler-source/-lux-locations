@@ -76,6 +76,10 @@ Kurulum:
 3. Kullandıkça ücretlendirilir (varsayılan model Haiku: basit bir komut yaklaşık 0,1-0,3 sent). Console'da aylık harcama sınırı koyabilirsiniz.
    Model `config.php` içindeki `assistant_model` ile değişir; karmaşık işler için `claude-sonnet-5-5`.
 
+## Otobüs firmaları
+
+**Otobüs firmaları** sayfası: firma kartları (araçlar, şoförler, fiyat listesi), araç takvimi ve çakışma uyarısı (aynı araç ya da şoför aynı gün 2 saatten yakın), transfer/tur fişi (yazdır/PDF, e-posta, WhatsApp; fişte fiyat yoktur), firma carisi, ödemeler ve fatura/döküm kontrolü (yapıştır ya da fotoğraf/PDF). Firma, grubun ek hizmet planında ya da Operasyon sayfasında seçilir. Her şoförün kendi linki vardır (`sofor.php?t=...`): girişsiz, yalnızca o şoförün bugün ve sonraki 2 günün işleri, fiyatsız. Link "Yeni link" ile değiştirilince eskisi kapanır.
+
 ## Şifre unutulursa
 
 Yönetici başka bir kullanıcının şifresini **Kullanıcılar** sayfasından değiştirebilir.
@@ -104,6 +108,8 @@ Kullanıcıları listeler; kullanıcı adını, istenirse yeni kullanıcı adın
 | `lib/tcmb.php` | Merkez Bankası kuru (today.xml, 30 dk önbellek), günün kurunu otomatik kaydetme |
 | `lib/calc.php` | Alış/satış/free/PP/kur ve kâr hesabı, uyarılar |
 | `lib/data.php` | Kayıt, sürüm kontrolü (aynı anda düzenleme), iptal/devir/taşıma |
+| `lib/otobus.php` | Otobüs firmaları: araç/şoför/fiyat, çakışma, fiş, cari, fatura kontrolü |
+| `otobus-fis.php`, `sofor.php` | Yazdırılabilir transfer fişi; şoförün girişsiz program sayfası |
 | `lib/sample.php` | Eğitim bölümünün örnek verileri |
 | `tools/backup.php` | Gece yedeği (zamanlanmış görev) |
 | `tools/aktar-mysql.php` | PC verisini (SQLite) sunucu MySQL'ine bir kez aktarma |

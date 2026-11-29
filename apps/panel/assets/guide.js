@@ -147,6 +147,19 @@ window.LX_GUIDE = {
         <p><b>Notlar</b> sayfasında ofisin hatırlatmaları durur. Tarihi geçen not kırmızı çizgiyle görünür; yapılınca kutucuğu işaretleyin.</p>`
     },
     {
+      title: 'Otobüs firmaları: transfer ve turlar',
+      html: `
+        <p>Transfer ve turlarda çalıştığımız otobüs firmaları üst menüdeki <b>Otobüs firmaları</b> sayfasında kart kart görünür. Firmaya tıklayınca firmanın <b>araçları</b> (plaka, tip, koltuk), <b>şoförleri</b> ve <b>fiyat listesi</b> açılır.</p>
+        <ul>
+          <li><b>Firmaya iş vermek:</b> grubun <b>Ek hizmetler</b> bölümünde transfer ya da tur satırındaki <b>Planla</b>'ya basın, <b>Otobüs firması</b>nı seçin. Araç ve şoför firmanın listesinden önerilir. Fiyat listesinden bir satır seçerseniz alış kendiliğinden yazılır. Aynı işi <b>Operasyon</b> sayfasındaki <b>Firma</b> sütunundan da yaparsınız; konfirme grupta da olur, fiyat değişmez.</li>
+          <li><b>Araç takvimi:</b> firma sayfasında hangi aracın hangi gün hangi grupla dolu olduğu görünür. Aynı araç ya da şoför 2 saatten yakın iki işe yazılırsa iş <b>kırmızı</b> olur ve kaydederken uyarı çıkar.</li>
+          <li><b>Transfer fişi:</b> firma sayfasında tarih seçip <b>E-postayla gönder</b> ya da <b>WhatsApp mesajı</b>'na basın. Fişte saat, grup kodu, otel, uçuş, kişi sayısı, araç ve şoför yazar; <b>fiyat yazmaz</b>.</li>
+          <li><b>Şoföre link:</b> her şoförün kendi linki vardır. Şoför panele girmeden telefondan bugünün ve sonraki 2 günün işlerini, misafir listesini ve rehberi görür.</li>
+          <li><b>Cari ve fatura kontrolü:</b> firmaya atanmış konfirme işlerin alışı firmaya borcumuzdur. Firmanın faturasındaki satırları yapıştırın ya da fotoğrafını yükleyin; tutmayan satır kırmızı görünür.</li>
+        </ul>
+        <p>Otobüsün alışı ve satışı grubun kârına zaten eklenir. Firmalara göre iş ve kâr, Otobüs firmaları ve Raporlar sayfasının altında görünür.</p>`
+    },
+    {
       title: 'Altın kurallar',
       html: `
         <ol>
@@ -173,6 +186,9 @@ window.LX_GUIDE = {
     `<b>Grand Madrid</b>'deki <b>LUX6304</b> grubunun altındaki tarihçeye bakın; sizin yaptığınız değişikliklerin adınızla yazdığını görün.`,
     `<b>Asistan</b> düğmesine basıp "Bu ay en çok kâr eden otel hangisi?" diye sorun. Sonra "Not al: yarın Hello Holidays'i ara" deyin ve notun <b>Notlar</b> sayfasına düştüğünü görün.`,
     `Asistana "<b>LUX6307</b>'yi konfirme et" deyin. Onay kartını okuyun ve <b>Vazgeç</b>'e basın; grubun değişmediğini kontrol edin.`,
+    `<b>Otobüs firmaları</b>'na girin, <b>Marmara Turizm</b>'i açın. Araç takviminde <b>34 MRT 46</b> plakalı otobüsün <b>LUX6302</b> ve <b>LUX6303</b> işlerinde kırmızı olduğunu görün: aynı otobüs 45 dakika arayla iki havalimanı işine yazılmış. <b>Operasyon</b> sayfasında LUX6302'nin aracını <b>34 MRT 27</b> yapıp kaydedin; kırmızının kalktığını görün.`,
+    `<b>Büyük Şahinler</b> otelindeki <b>LUX6306</b> grubunu açın. Transfer satırında <b>Planla</b>'ya basın, firma olarak <b>Marmara Turizm</b>'i seçin ve fiyat listesinden <b>SAW Havalimanı</b> satırını seçin. Alışın 300 EUR yazıldığını görün ve kaydedin.`,
+    `<b>Marmara Turizm</b> sayfasında <b>Transfer fişi</b> bölümünden LUX6301'in geliş gününü seçip <b>Yazdır / PDF</b>'e basın. Sonra <b>Şoförler</b>'de Mehmet Yılmaz'ın linkini açıp şoförün telefonda ne gördüğüne bakın.`,
     `Bitirdiğinizde turuncu çubuktaki <b>Gerçek panele dön</b>'e basın. Gerçek panelde örnek verilerin hiçbirinin görünmediğini kontrol edin.`
   ]
 };

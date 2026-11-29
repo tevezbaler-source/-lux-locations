@@ -10,11 +10,11 @@ const ROLES = [
     'acente'      => 'Acente (portal)',
 ];
 
-// Rol => yapabildikleri
+// Rol => yapabildikleri ('bus' = otobüs firmalarını, araç/şoför/fiyat listesini düzenlemek)
 const PERMS = [
-    'yonetici'    => ['booking', 'hotel', 'agency', 'rate', 'users', 'audit', 'unlock', 'backup', 'talep', 'report', 'cari'],
-    'operasyon'   => ['booking', 'hotel', 'agency', 'rate', 'talep', 'report'],
-    'rezervasyon' => ['booking', 'hotel', 'agency', 'talep'],
+    'yonetici'    => ['booking', 'hotel', 'agency', 'rate', 'users', 'audit', 'unlock', 'backup', 'talep', 'report', 'cari', 'bus'],
+    'operasyon'   => ['booking', 'hotel', 'agency', 'rate', 'talep', 'report', 'bus'],
+    'rezervasyon' => ['booking', 'hotel', 'agency', 'talep', 'bus'],
     'muhasebe'    => ['rate', 'agency', 'report', 'cari'],
     // Acente portalı: yalnız kendi grupları, carisi ve talepleri (api.php'de ayrıca beyaz listeyle sınırlı)
     'acente'      => ['portal'],

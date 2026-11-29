@@ -119,6 +119,13 @@ function lx_migrate(PDO $pdo, bool $withUsers): void {
     $tables['hotel_payments'] = "id $pk, hotel_id INT NOT NULL, pay_date VARCHAR(10) NOT NULL, amount DECIMAL(14,2) NOT NULL, currency VARCHAR(3) NOT NULL, method VARCHAR(30) NULL, note VARCHAR(255) NULL, statement_id INT NULL, deleted INT NOT NULL DEFAULT 0, $meta";
     // Acente portalından gelen talepler
     $tables['portal_requests'] = "id $pk, agency_id INT NOT NULL, user_id INT NULL, user_name VARCHAR(120) NULL, hotel_pref VARCHAR(255) NULL, check_in VARCHAR(10) NULL, check_out VARCHAR(10) NULL, rooms VARCHAR(255) NULL, board VARCHAR(4) NULL, pax INT NULL, message $txt NULL, status VARCHAR(12) NOT NULL DEFAULT 'new', staff_note $txt NULL, booking_id INT NULL, $meta";
+    // Otobüs firmaları: firma kartı, araçlar, şoförler, fiyat listesi, ödemeler ve gönderilen transfer fişleri
+    $tables['bus_firms'] = "id $pk, name VARCHAR(160) NOT NULL, contact_name VARCHAR(120) NULL, phone VARCHAR(60) NULL, whatsapp VARCHAR(60) NULL, email VARCHAR(255) NULL, tax_info $txt NULL, iban VARCHAR(80) NULL, notes $txt NULL, active INT NOT NULL DEFAULT 1, $meta";
+    $tables['bus_vehicles'] = "id $pk, firm_id INT NOT NULL, plate VARCHAR(20) NOT NULL, vtype VARCHAR(20) NOT NULL, seats INT NULL, model_year INT NULL, note VARCHAR(255) NULL, active INT NOT NULL DEFAULT 1, $meta";
+    $tables['bus_drivers'] = "id $pk, firm_id INT NOT NULL, name VARCHAR(120) NOT NULL, phone VARCHAR(60) NULL, languages VARCHAR(120) NULL, token VARCHAR(40) NULL, active INT NOT NULL DEFAULT 1, $meta";
+    $tables['bus_prices'] = "id $pk, firm_id INT NOT NULL, route VARCHAR(160) NOT NULL, vtype VARCHAR(20) NULL, price DECIMAL(12,2) NOT NULL, currency VARCHAR(3) NOT NULL, date_from VARCHAR(10) NULL, date_to VARCHAR(10) NULL, note VARCHAR(255) NULL, $meta";
+    $tables['bus_payments'] = "id $pk, firm_id INT NOT NULL, pay_date VARCHAR(10) NOT NULL, amount DECIMAL(14,2) NOT NULL, currency VARCHAR(3) NOT NULL, method VARCHAR(30) NULL, note VARCHAR(255) NULL, deleted INT NOT NULL DEFAULT 0, $meta";
+    $tables['bus_sends'] = "id $pk, firm_id INT NOT NULL, date_from VARCHAR(10) NOT NULL, date_to VARCHAR(10) NOT NULL, channel VARCHAR(10) NOT NULL, to_addr VARCHAR(500) NULL, jobs INT NOT NULL DEFAULT 0, ok INT NOT NULL DEFAULT 0, error VARCHAR(500) NULL, user_id INT NULL, user_name VARCHAR(120) NULL, at VARCHAR(19) NOT NULL";
     $tables['mail_log'] = "id $pk, booking_id INT NOT NULL, kind VARCHAR(20) NOT NULL, state VARCHAR(20) NULL, to_addr VARCHAR(500) NOT NULL, cc VARCHAR(500) NULL, subject VARCHAR(255) NULL, ok INT NOT NULL DEFAULT 0, error VARCHAR(500) NULL, user_id INT NULL, user_name VARCHAR(120) NULL, at VARCHAR(19) NOT NULL";
     $tables['audit_log'] = "id $pk, at VARCHAR(19) NOT NULL, user_id INT NULL, user_name VARCHAR(120) NULL, ip VARCHAR(64) NULL, entity VARCHAR(30) NOT NULL, entity_id INT NULL, action VARCHAR(30) NOT NULL, summary VARCHAR(255) NULL, old_json $txt NULL, new_json $txt NULL";
 
@@ -135,7 +142,9 @@ function lx_migrate(PDO $pdo, bool $withUsers): void {
         'hotel_allotments' => ['release_days' => 'INT NULL', 'stop_sale' => 'INT NOT NULL DEFAULT 0'],
         // Transfer ve tur planı
         'booking_services' => ['service_date' => 'VARCHAR(10) NULL', 'service_time' => 'VARCHAR(5) NULL', 'pickup' => 'VARCHAR(160) NULL', 'dropoff' => 'VARCHAR(160) NULL',
-            'pax' => 'INT NULL', 'vehicle' => 'VARCHAR(80) NULL', 'driver' => 'VARCHAR(120) NULL', 'guide' => 'VARCHAR(120) NULL', 'plan_note' => 'VARCHAR(255) NULL'],
+            'pax' => 'INT NULL', 'vehicle' => 'VARCHAR(80) NULL', 'driver' => 'VARCHAR(120) NULL', 'guide' => 'VARCHAR(120) NULL', 'plan_note' => 'VARCHAR(255) NULL',
+            // Otobüs firması ataması (araç ve şoför, firmanın listesinden eşleşirse)
+            'bus_firm_id' => 'INT NULL', 'bus_vehicle_id' => 'INT NULL', 'bus_driver_id' => 'INT NULL'],
         // Muhasebe: kesilen fatura
         'bookings' => ['invoice_no' => 'VARCHAR(40) NULL', 'invoice_date' => 'VARCHAR(10) NULL'],
     ];
@@ -160,6 +169,11 @@ function lx_migrate(PDO $pdo, bool $withUsers): void {
         'ix_audit_entity' => 'audit_log(entity, entity_id)',
         'ix_hpay_hotel' => 'hotel_payments(hotel_id, pay_date)',
         'ix_preq_agency' => 'portal_requests(agency_id)',
+        'ix_srv_bus' => 'booking_services(bus_firm_id)',
+        'ix_bveh_firm' => 'bus_vehicles(firm_id)',
+        'ix_bdrv_firm' => 'bus_drivers(firm_id)',
+        'ix_bprice_firm' => 'bus_prices(firm_id)',
+        'ix_bpay_firm' => 'bus_payments(firm_id, pay_date)',
     ];
     foreach ($idx as $n => $def) {
         try {

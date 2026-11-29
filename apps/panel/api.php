@@ -18,6 +18,7 @@ require __DIR__ . '/lib/oneri.php';
 require __DIR__ . '/lib/otelcari.php';
 require __DIR__ . '/lib/operasyon.php';
 require __DIR__ . '/lib/portal.php';
+require __DIR__ . '/lib/otobus.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -108,7 +109,31 @@ try {
                 $from = clean_date($_GET['from'] ?? '') ?: date('Y-m-d');
                 $to = clean_date($_GET['to'] ?? '') ?: date_add_days($from, 7);
                 if ($to <= $from || nights_between($from, $to) > 120) throw new ApiError('En fazla 120 günlük aralık seçilebilir.');
-                out(['rows' => operasyon_liste($from, $to, (string)($_GET['q'] ?? '')), 'from' => $from, 'to' => $to]);
+                $firma = ($_GET['firma'] ?? '') === 'yok' ? -1 : ((int)($_GET['firma'] ?? 0) ?: null);
+                out(['rows' => operasyon_liste($from, $to, (string)($_GET['q'] ?? ''), $firma), 'from' => $from, 'to' => $to]);
+            case 'otobus_firmalar':
+                $from = clean_date($_GET['from'] ?? '') ?: date('Y-m-01');
+                $to = clean_date($_GET['to'] ?? '') ?: date('Y-m-01', strtotime('+1 month'));
+                if ($to <= $from || nights_between($from, $to) > 370) throw new ApiError('En fazla 1 yıllık aralık seçilebilir.');
+                out(bus_firms_list($from, $to));
+            case 'otobus_firma':
+                out(bus_firm_detail((int)($_GET['id'] ?? 0)));
+            case 'otobus_katalog':
+                out(bus_catalog());
+            case 'otobus_takvim':
+                $from = clean_date($_GET['from'] ?? '') ?: date('Y-m-d');
+                out(bus_calendar((int)($_GET['id'] ?? 0), $from, max(1, min(31, (int)($_GET['days'] ?? 14)))));
+            case 'otobus_rapor':
+                need('report');
+                $from = clean_date($_GET['from'] ?? '') ?: date('Y-m-01');
+                $to = clean_date($_GET['to'] ?? '') ?: date('Y-m-01', strtotime('+1 month'));
+                if ($to <= $from) throw new ApiError('Bitiş tarihi başlangıçtan sonra olmalı.');
+                out(bus_rapor($from, $to));
+            case 'otobus_cari_liste':
+                out(['firms' => bus_cari_liste()]);
+            case 'otobus_cari':
+                $f = bus_firm_get((int)($_GET['id'] ?? 0));
+                out(['firm' => ['id' => (int)$f['id'], 'name' => $f['name'], 'iban' => $f['iban'], 'tax_info' => $f['tax_info']], 'cari' => bus_cari((int)$f['id'])]);
             case 'faturalar':
             case 'fatura_csv':
                 $from = clean_date($_GET['from'] ?? '') ?: date('Y-m-01');
@@ -315,6 +340,36 @@ try {
             out(otel_odeme_sil((int)($in['id'] ?? 0)));
         case 'operasyon_kaydet':
             out(operasyon_kaydet($in));
+        case 'otobus_firma_kaydet':
+            out(bus_firm_save($in));
+        case 'otobus_arac_kaydet':
+            out(bus_vehicle_save($in));
+        case 'otobus_sofor_kaydet':
+            out(bus_driver_save($in));
+        case 'otobus_sofor_link':
+            out(bus_driver_relink((int)($in['id'] ?? 0)));
+        case 'otobus_fiyat_kaydet':
+            out(bus_price_save($in));
+        case 'otobus_fiyat_sil':
+            out(bus_price_delete((int)($in['id'] ?? 0)));
+        case 'otobus_ata':
+            out(bus_assign($in));
+        case 'otobus_fis_eposta':
+            out(bus_fis_gonder($in));
+        case 'otobus_fis_whatsapp':
+            out(bus_fis_whatsapp($in));
+        case 'otobus_odeme_kaydet':
+            out(bus_odeme_kaydet($in));
+        case 'otobus_odeme_sil':
+            out(bus_odeme_sil((int)($in['id'] ?? 0)));
+        case 'otobus_fatura_oku':
+            session_write_close();
+            out(['lines' => bus_fatura_oku((string)($in['data'] ?? ''), (string)($in['mime'] ?? ''))]);
+        case 'otobus_fatura_metin':
+            need('cari');
+            out(['lines' => bus_fatura_metin((string)($in['text'] ?? ''), in_array($in['currency'] ?? '', CURRENCIES, true) ? $in['currency'] : 'EUR')]);
+        case 'otobus_fatura_kontrol':
+            out(bus_fatura_kontrol((int)($in['firm_id'] ?? 0), (array)($in['lines'] ?? [])));
         case 'fatura_isaretle':
             out(fatura_isaretle($in));
         case 'portal_talep':

@@ -5,19 +5,21 @@ if (!defined('LX_PANEL')) { http_response_code(403); exit; }
 /* ---------------- Transfer ve tur planı ---------------- */
 
 /** [from, to) arasındaki hizmetler. Tarihi girilmemiş hizmet grubun giriş gününde görünür. */
-function operasyon_liste(string $from, string $to, string $ara = ''): array {
+function operasyon_liste(string $from, string $to, string $ara = '', ?int $firma = null): array {
     $rows = q_all("SELECT s.id, s.booking_id, s.kind, s.description, s.currency, " . preg_replace('/(\w+)/', 's.$1', SERVICE_PLAN_COLS) . ",
             b.code, b.check_in, b.check_out, b.status, b.hotel_id, h.name AS hotel, a.name AS agency,
             (SELECT COUNT(*) FROM booking_guests g WHERE g.booking_id = b.id) AS guests,
             (SELECT contact_name FROM booking_extra e WHERE e.booking_id = b.id) AS contact_name,
             (SELECT arrival_info FROM booking_extra e WHERE e.booking_id = b.id) AS arrival_info,
-            (SELECT departure_info FROM booking_extra e WHERE e.booking_id = b.id) AS departure_info
+            (SELECT departure_info FROM booking_extra e WHERE e.booking_id = b.id) AS departure_info,
+            (SELECT name FROM bus_firms f WHERE f.id = s.bus_firm_id) AS firm
         FROM booking_services s JOIN bookings b ON b.id = s.booking_id LEFT JOIN hotels h ON h.id = b.hotel_id LEFT JOIN agencies a ON a.id = b.agency_id
-        WHERE b.deleted = 0 AND b.status <> 'iptal' AND COALESCE(s.service_date, b.check_in) >= ? AND COALESCE(s.service_date, b.check_in) < ?
+        WHERE b.deleted = 0 AND b.status <> 'iptal' AND COALESCE(s.service_date, b.check_in) >= ? AND COALESCE(s.service_date, b.check_in) < ?" . ($firma === -1 ? ' AND s.bus_firm_id IS NULL' : ($firma ? ' AND s.bus_firm_id = ' . (int)$firma : '')) . "
         ORDER BY COALESCE(s.service_date, b.check_in), COALESCE(s.service_time, '99:99'), h.name, s.id", [$from, $to]);
     $q = norm_name($ara);
-    if ($q !== '') $rows = array_values(array_filter($rows, fn($r) => str_contains(norm_name(implode(' ', [$r['kind'], $r['description'], $r['code'], $r['hotel'], $r['agency'], $r['driver'], $r['guide'], $r['vehicle'], $r['pickup'], $r['dropoff']])), $q)));
-    foreach ($rows as &$r) { $r['day'] = $r['service_date'] ?: $r['check_in']; $r['planned'] = (bool)$r['service_date']; }
+    if ($q !== '') $rows = array_values(array_filter($rows, fn($r) => str_contains(norm_name(implode(' ', [$r['kind'], $r['description'], $r['code'], $r['hotel'], $r['agency'], $r['driver'], $r['guide'], $r['vehicle'], $r['pickup'], $r['dropoff'], $r['firm']])), $q)));
+    $conf = bus_conflicts($from, $to);
+    foreach ($rows as &$r) { $r['day'] = $r['service_date'] ?: $r['check_in']; $r['planned'] = (bool)$r['service_date']; $r['conflicts'] = $conf[(int)$r['id']] ?? null; }
     return $rows;
 }
 
@@ -30,8 +32,12 @@ function operasyon_kaydet(array $in): array {
     $d = service_plan_input($in);
     $old = array_intersect_key($s, $d);
     q('UPDATE booking_services SET ' . implode(', ', array_map(fn($k) => "$k = ?", array_keys($d))) . ' WHERE id = ?', [...array_values($d), $id]);
-    audit('grup', (int)$s['booking_id'], 'plan', "Transfer/tur planı: {$s['kind']}" . ($s['code'] ? " ({$s['code']})" : '') . ($d['service_date'] ? ' ' . $d['service_date'] : '') . ($d['service_time'] ? ' ' . $d['service_time'] : ''), $old, $d);
-    return ['ok' => true] + $d;
+    $firm = $d['bus_firm_id'] ? q_val('SELECT name FROM bus_firms WHERE id = ?', [$d['bus_firm_id']]) : null;
+    audit('grup', (int)$s['booking_id'], 'plan', "Transfer/tur planı: {$s['kind']}" . ($s['code'] ? " ({$s['code']})" : '') . ($d['service_date'] ? ' ' . $d['service_date'] : '') . ($d['service_time'] ? ' ' . $d['service_time'] : '') . ($firm ? " · $firm" : ''), $old, $d);
+    // Aynı araç / şoför yakın saatte başka işe yazılmışsa uyarı
+    $day = $d['service_date'] ?: q_val('SELECT check_in FROM bookings WHERE id = ?', [$s['booking_id']]);
+    $conf = $day ? (bus_conflicts($day, date_add_days($day, 1))[$id] ?? []) : [];
+    return ['ok' => true, 'firm' => $firm, 'conflicts' => $conf] + $d;
 }
 
 /* ---------------- Fatura listesi (muhasebe) ---------------- */

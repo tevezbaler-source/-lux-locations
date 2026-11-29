@@ -225,7 +225,7 @@
   }
 
   const NAV = [
-    ['', 'Oteller', null], ['kontenjan', 'Kontenjan', null], ['operasyon', 'Operasyon', null], ['talepler', 'Talepler', 'talep'], ['acenteler', 'Acenteler', null], ['kurlar', 'Kurlar', null], ['raporlar', 'Raporlar', 'report'], ['odemeler', 'Otel ödemeleri', 'cari'], ['faturalar', 'Faturalar', 'cari'], ['notlar', 'Notlar', null],
+    ['', 'Oteller', null], ['kontenjan', 'Kontenjan', null], ['operasyon', 'Operasyon', null], ['otobus', 'Otobüs firmaları', null], ['talepler', 'Talepler', 'talep'], ['acenteler', 'Acenteler', null], ['kurlar', 'Kurlar', null], ['raporlar', 'Raporlar', 'report'], ['odemeler', 'Otel ödemeleri', 'cari'], ['faturalar', 'Faturalar', 'cari'], ['notlar', 'Notlar', null],
     ['otel-yonetimi', 'Otel listesi', 'hotel'], ['kullanicilar', 'Kullanıcılar', 'users'], ['kayit', 'İşlem kaydı', 'audit'], ['egitim', 'Eğitim', null],
   ];
 
@@ -237,7 +237,7 @@
   function shell() {
     document.body.classList.toggle('egitim', S.egitim);
     const cur = parseHash().parts[0] || '';
-    const navCur = cur === 'otel' || cur === 'grup' ? '' : cur === 'acente' ? 'acenteler' : cur === 'odeme' || cur === 'otel-cari' ? 'odemeler' : cur;
+    const navCur = cur === 'otel' || cur === 'grup' ? '' : cur === 'acente' ? 'acenteler' : cur === 'odeme' || cur === 'otel-cari' ? 'odemeler' : cur === 'otobus-cari' ? 'otobus' : cur;
     $app.innerHTML = `
       <header class="top">
         <a class="brand" href="#/">Lux Locations · Otel Paneli</a>
@@ -319,6 +319,8 @@
         case 'otel-cari': return parts[1] ? await viewHotelCari(main, +parts[1]) : await viewHotelCariList(main);
         case 'kontenjan': return await viewKontenjan(main, params);
         case 'operasyon': return await viewOperasyon(main, params);
+        case 'otobus': return parts[1] ? await viewBusFirm(main, +parts[1], params) : await viewBusFirms(main, params);
+        case 'otobus-cari': return parts[1] ? await viewBusCari(main, +parts[1]) : await viewBusCariList(main);
         case 'faturalar': return await viewInvoices(main, params);
         case 'notlar': return await viewNotes(main, params);
         case 'otel-yonetimi': return await viewHotelAdmin(main);
@@ -852,8 +854,16 @@
     const del = '<td><button type="button" class="link pz rm" title="Satırı sil" style="color:var(--err)">✕</button></td>';
     const roomRow = (r = {}) => `<tr><td><select data-k="room_type" class="pz">${opt(RT, r.room_type || 'DBL')}</select></td><td><input data-k="qty" class="pz" inputmode="numeric" value="${r.qty ?? ''}"></td><td><input data-k="buy_price" class="pz" inputmode="decimal" value="${r.buy_price ?? ''}"></td><td><input data-k="sell_price" class="pz" inputmode="decimal" value="${r.sell_price ?? ''}"></td>${del}</tr>`;
     const freeRow = (f = {}) => `<tr><td><select data-k="direction" class="pz"><option value="in" ${f.direction !== 'out' ? 'selected' : ''}>Otelden alınan</option><option value="out" ${f.direction === 'out' ? 'selected' : ''}>Acenteye verilen</option></select></td><td><select data-k="room_type" class="pz">${opt(RT, f.room_type || 'DBL')}</select></td><td><input data-k="qty" class="pz" inputmode="numeric" value="${f.qty ?? 1}"></td>${del}</tr>`;
-    const PLAN_K = ['service_date', 'service_time', 'pickup', 'dropoff', 'pax', 'vehicle', 'driver', 'guide', 'plan_note'];
-    const planLabel = (s) => s.service_date ? `${trDate(s.service_date).slice(0, 5)}${s.service_time ? ' ' + s.service_time : ''}${s.driver || s.vehicle ? ' · ' + (s.driver || s.vehicle) : ''}` : 'Planla';
+    const PLAN_K = ['service_date', 'service_time', 'pickup', 'dropoff', 'pax', 'vehicle', 'driver', 'guide', 'plan_note', 'bus_firm_id'];
+    // Otobüs firmaları listesi (firma seçimi, araç/şoför ve fiyat listesi için)
+    let cat = null;
+    busCatalog().then((c) => { cat = c; qsa('.splan', main).forEach((b) => { const tr = b.closest('tr'); const o = {}; PLAN_K.forEach((k) => { o[k] = qs(`[data-k=${k}]`, tr).value; }); b.textContent = planLabel(o); }); }).catch(() => {});
+    const planLabel = (s) => {
+      const firm = s.bus_firm_id ? busFirmName(cat, s.bus_firm_id) || 'firma' : '';
+      const t = s.service_date ? `${trDate(s.service_date).slice(0, 5)}${s.service_time ? ' ' + s.service_time : ''}` : '';
+      const who = firm || s.driver || s.vehicle || '';
+      return [t, who].filter(Boolean).join(' · ') || 'Planla';
+    };
     const srvRow = (s = {}) => `<tr><td><input data-k="kind" class="pz" value="${esc(s.kind || '')}" placeholder="Transfer"></td><td><input data-k="description" class="pz" value="${esc(s.description || '')}"></td><td><input data-k="buy" class="pz" inputmode="decimal" value="${s.buy ?? ''}"></td><td><input data-k="sell" class="pz" inputmode="decimal" value="${s.sell ?? ''}"></td><td><select data-k="currency" class="pz">${opt(CUR, s.currency || 'EUR')}</select></td>
       <td class="nowrap">${PLAN_K.map((k) => `<input type="hidden" data-k="${k}" value="${esc(s[k] ?? '')}">`).join('')}<button type="button" class="link splan" title="Tarih, saat, alış-bırakış yeri, araç, şoför, rehber">${esc(planLabel(s))}</button></td>${del}</tr>`;
     rowsEl.rooms.innerHTML = b.rooms.map(roomRow).join('');
@@ -975,7 +985,11 @@
         const tr = pb.closest('tr');
         const g = (k) => qs(`[data-k=${k}]`, tr).value;
         const kind = g('kind') || 'Hizmet';
+        try { cat = await busCatalog(); } catch (er) { cat = cat || { firms: [], vtypes: {} }; }
+        const buyEl = qs('[data-k=buy]', tr), priceOk = buyEl && !buyEl.disabled;
+        const firmOpts = cat.firms.map((f) => `<option value="${f.id}" ${String(f.id) === g('bus_firm_id') ? 'selected' : ''}>${esc(f.name)}</option>`).join('');
         const r = await modal(`${kind}: transfer / tur planı`, `<div class="grid-form">
+          <label class="f wide">Otobüs firması<select name="bus_firm_id"><option value="">Firma seçilmedi</option>${firmOpts}</select></label>
           <label class="f">Tarih<input type="date" name="service_date" value="${esc(g('service_date') || form.check_in.value)}"></label>
           <label class="f">Saat<input type="time" name="service_time" value="${esc(g('service_time'))}"></label>
           <label class="f">Kişi<input name="pax" inputmode="numeric" value="${esc(g('pax'))}"></label>
@@ -984,10 +998,35 @@
           <label class="f">Araç<input name="vehicle" value="${esc(g('vehicle'))}" placeholder="ör. 46 kişilik otobüs"></label>
           <label class="f">Şoför (ad, telefon)<input name="driver" value="${esc(g('driver'))}"></label>
           <label class="f">Rehber<input name="guide" value="${esc(g('guide'))}"></label>
-          <label class="f wide">Plan notu<input name="plan_note" value="${esc(g('plan_note'))}"></label></div>
-          <p class="small muted">Plan, fiyattan ayrıdır; konfirme grupta da değiştirilebilir. Grubu kaydedince işlenir. Tüm planlar Operasyon sayfasında görünür.</p>`, { ok: 'Tamam' });
+          <label class="f wide">Plan notu<input name="plan_note" value="${esc(g('plan_note'))}"></label>
+          <label class="f wide" id="pPriceL" hidden>Firmanın fiyat listesinden alış${priceOk ? '' : ' (grup kilitli: alış değişmez)'}<select name="price_pick" ${priceOk ? '' : 'disabled'}></select></label></div>
+          ${busDatalists(cat)}
+          <p class="small muted">Firma seçince araç ve şoför firmanın listesinden önerilir; fiyat listesinden seçilen fiyat alışa yazılır. Plan, fiyattan ayrıdır; konfirme grupta da değiştirilebilir. Grubu kaydedince işlenir. Tüm planlar Operasyon ve Otobüs firmaları sayfasında görünür.</p>`, {
+          ok: 'Tamam',
+          onOpen: (bg) => {
+            const fs = qs('[name=bus_firm_id]', bg), ps = qs('[name=price_pick]', bg), pl = qs('#pPriceL', bg);
+            const sync = () => {
+              const f = cat.firms.find((x) => String(x.id) === fs.value);
+              qs('[name=vehicle]', bg).setAttribute('list', f ? 'dlv-' + f.id : '');
+              qs('[name=driver]', bg).setAttribute('list', f ? 'dld-' + f.id : '');
+              const day = qs('[name=service_date]', bg).value;
+              const pr = f ? f.prices.filter((x) => (!x.date_from || !day || x.date_from <= day) && (!x.date_to || !day || x.date_to >= day)) : [];
+              ps.innerHTML = '<option value="">Seçmeyin (alış elle)</option>' + pr.map((x) => `<option value="${x.id}">${esc(x.route)}${x.vtype ? ' · ' + esc(vtypeName(x.vtype, cat.vtypes)) : ''} · ${money(x.price, x.currency)}</option>`).join('');
+              pl.hidden = !pr.length;
+            };
+            fs.onchange = sync; qs('[name=service_date]', bg).onchange = sync; sync();
+          },
+        });
         if (!r) return;
         PLAN_K.forEach((k) => { qs(`[data-k=${k}]`, tr).value = r[k] ?? ''; });
+        if (r.price_pick && priceOk) {
+          const f = cat.firms.find((x) => String(x.id) === r.bus_firm_id), pr = f && f.prices.find((x) => String(x.id) === r.price_pick);
+          if (pr) {
+            buyEl.value = pr.price; qs('[data-k=currency]', tr).value = pr.currency;
+            const de = qs('[data-k=description]', tr); if (de && !de.value) de.value = pr.route;
+            toast(`Alış ${money(pr.price, pr.currency)} yazıldı. Satışı kontrol edin.`, 'ok');
+          }
+        }
         pb.textContent = planLabel(r);
         schedule();
       }
@@ -1256,7 +1295,16 @@
         <span class="small" style="width:110px;text-align:right"><b>${money0(x.profit_eur, 'EUR')}</b></span><span class="small muted">${x.groups} grup · ${nf0.format(x.room_nights)} oda-gece</span></div>`).join('')}</div>` : ''}
       ${tbl(d.months, 'Ay', monthName)}
       <h2>Acentelere göre</h2>${tbl(d.agencies, 'Acente')}
-      <h2>Otellere göre</h2>${tbl(d.hotels, 'Otel')}`;
+      <h2>Otellere göre</h2>${tbl(d.hotels, 'Otel')}
+      <div id="rBus"></div>`;
+    // Otobüs firmalarına göre: iş tarihi bu aralıkta olan, firmaya atanmış transfer / tur işleri
+    api('otobus_rapor', { from, to }).then((b) => {
+      if (!b.firms.length) return;
+      qs('#rBus', main).innerHTML = `<h2>Otobüs firmalarına göre <span class="small muted">(iş tarihi bu aralıkta, konfirme gruplar)</span></h2>
+        <div class="tbl-wrap"><table><thead><tr><th>Firma</th><th class="num">İş</th><th class="num">Alış</th><th class="num">Satış</th><th class="num">Kâr (EUR)</th><th class="num">Kâr (TL)</th></tr></thead><tbody>
+        ${b.firms.map((r) => `<tr><td><a href="#/otobus/${r.firm_id}">${esc(r.firm)}</a>${r.unknown ? ` <span class="small muted">(${r.unknown} iş kursuz)</span>` : ''}</td><td class="num">${r.jobs}</td><td class="num">${curMap(r.buy)}</td><td class="num">${curMap(r.sell)}</td>
+          <td class="num"><b class="${r.profit_eur < 0 ? 'neg' : ''}">${money0(r.profit_eur, 'EUR')}</b></td><td class="num">${money0(r.profit_try, 'TRY')}</td></tr>`).join('')}</tbody></table></div>`;
+    }).catch(() => {});
     qsa('.quick button', main).forEach((b) => b.onclick = () => set({ from: b.dataset.f, to: b.dataset.t }));
     const chg = () => set({ from: qs('#rF', main).value, to: qs('#rT', main).value, kapsam: qs('#rK', main).value });
     ['#rF', '#rT', '#rK'].forEach((sel) => qs(sel, main).onchange = chg);
@@ -1437,18 +1485,23 @@
   async function viewOperasyon(main, p) {
     const from = p.from || today(), days = Math.max(1, Math.min(62, +(p.days || 7)));
     const to = addDays(from, days);
-    const set = (o) => go('#/operasyon?' + new URLSearchParams(Object.entries(Object.assign({ from, days, q: p.q || '' }, o)).filter(([, v]) => v)).toString());
+    const set = (o) => go('#/operasyon?' + new URLSearchParams(Object.entries(Object.assign({ from, days, q: p.q || '', firma: p.firma || '' }, o)).filter(([, v]) => v)).toString());
     main.innerHTML = '<div class="muted">Yükleniyor…</div>';
-    const d = await api('operasyon', { from, to, q: p.q || '' });
+    const [d, cat] = await Promise.all([api('operasyon', { from, to, q: p.q || '', firma: p.firma || '' }), busCatalog().catch(() => ({ firms: [], vtypes: {} }))]);
     const ed = can('booking');
+    const firmSel = (r) => `<select data-k="bus_firm_id" ${ed ? '' : 'disabled'} style="width:130px"><option value="">—</option>${cat.firms.map((f) => `<option value="${f.id}" ${+f.id === +r.bus_firm_id ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}${r.bus_firm_id && !cat.firms.some((f) => +f.id === +r.bus_firm_id) ? `<option value="${r.bus_firm_id}" selected>${esc(r.firm || 'pasif firma')}</option>` : ''}</select>`;
+    const firmNow = p.firma && p.firma !== 'yok' ? cat.firms.find((f) => String(f.id) === String(p.firma)) : null;
     const byDay = {};
     d.rows.forEach((r) => { (byDay[r.day] = byDay[r.day] || []).push(r); });
-    const F = [['service_time', 'Saat', 70, 'time'], ['pickup', 'Alınacak yer', 170], ['dropoff', 'Bırakılacak yer', 150], ['pax', 'Kişi', 50], ['vehicle', 'Araç', 120], ['driver', 'Şoför', 140], ['guide', 'Rehber', 120], ['plan_note', 'Not', 140]];
+    const F = [['service_time', 'Saat', 70, 'time'], ['pickup', 'Alınacak yer', 170], ['dropoff', 'Bırakılacak yer', 150], ['pax', 'Kişi', 50], ['bus_firm_id', 'Firma'], ['vehicle', 'Araç', 120], ['driver', 'Şoför', 140], ['guide', 'Rehber', 120], ['plan_note', 'Not', 140]];
+    const cell = (r, k, w, t) => k === 'bus_firm_id' ? `<td>${firmSel(r)}</td>`
+      : `<td><input data-k="${k}" ${t ? `type="${t}"` : ''} value="${esc(r[k] ?? '')}" ${ed ? '' : 'disabled'} style="width:${w}px"${(k === 'vehicle' || k === 'driver') && r.bus_firm_id ? ` list="dl${k[0]}-${r.bus_firm_id}"` : ''}></td>`;
     const row = (r) => `<tr data-id="${r.id}" class="${r.planned ? '' : 'unplanned'}">
       <td class="nowrap"><a href="#/grup/${r.booking_id}">${esc(r.code || '#' + r.booking_id)}</a> ${statusBadge(r.status)}<br><span class="small">${esc(r.hotel || '')}</span><br><span class="small muted">${esc(r.agency || '')}${+r.guests ? ' · ' + r.guests + ' misafir' : ''}</span></td>
-      <td><b>${esc(r.kind)}</b>${r.description ? '<br><span class="small">' + esc(r.description) + '</span>' : ''}${(r.arrival_info || r.departure_info) && /transfer/i.test(r.kind) ? `<br><span class="small muted">${esc([r.arrival_info, r.departure_info].filter(Boolean).join(' / '))}</span>` : ''}</td>
+      <td><b>${esc(r.kind)}</b>${r.description ? '<br><span class="small">' + esc(r.description) + '</span>' : ''}${(r.arrival_info || r.departure_info) && /transfer/i.test(r.kind) ? `<br><span class="small muted">${esc([r.arrival_info, r.departure_info].filter(Boolean).join(' / '))}</span>` : ''}
+        ${r.conflicts && r.conflicts.length ? `<div class="small neg" title="${esc(r.conflicts.join('\n'))}" style="white-space:nowrap">⚠ ${r.conflicts.length} çakışma</div>` : ''}</td>
       <td><input type="date" data-k="service_date" value="${esc(r.service_date || '')}" ${ed ? '' : 'disabled'} style="width:135px"></td>
-      ${F.map(([k, , w, t]) => `<td><input data-k="${k}" ${t ? `type="${t}"` : ''} value="${esc(r[k] ?? '')}" ${ed ? '' : 'disabled'} style="width:${w}px"></td>`).join('')}
+      ${F.map(([k, , w, t]) => cell(r, k, w, t)).join('')}
       <td>${ed ? '<button class="link osave" disabled>Kaydet</button>' : ''}</td></tr>`;
     main.innerHTML = `<div class="row"><h1>Operasyon</h1><span class="spacer"></span><button id="oPrint">Yazdır</button></div>
       <div class="small muted">Grupların ek hizmetleri (transfer, tur, rehber, tekne…) gün gün. Tarihi girilmemiş hizmet grubun giriş gününde soluk görünür. Burada yazılan plan fiyatı değiştirmez; konfirme grupta da girilebilir.</div>
@@ -1456,7 +1509,10 @@
         <button id="oPrev">← ${days} gün</button><label class="f">Başlangıç<input type="date" id="oFrom" value="${from}"></label><button id="oNext">${days} gün →</button>
         <label class="f">Gösterilen<select id="oDays">${[1, 3, 7, 14, 31].map((n) => `<option ${n === days ? 'selected' : ''} value="${n}">${n === 1 ? 'Tek gün' : n + ' gün'}</option>`).join('')}</select></label>
         <button id="oToday">Bugün</button><button id="oTom">Yarın</button>
-        <label class="f">Ara (şoför, otel, kod…)<input id="oQ" value="${esc(p.q || '')}"></label></div>
+        <label class="f">Otobüs firması<select id="oFirm"><option value="">Hepsi</option><option value="yok" ${p.firma === 'yok' ? 'selected' : ''}>Firmaya atanmamış</option>${cat.firms.map((f) => `<option value="${f.id}" ${String(f.id) === String(p.firma) ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}</select></label>
+        <label class="f">Ara (şoför, otel, kod…)<input id="oQ" value="${esc(p.q || '')}"></label>
+        ${firmNow ? `<a class="btn" href="#/otobus/${firmNow.id}?fis_from=${from}&fis_to=${addDays(to, -1)}">${esc(firmNow.name)}: transfer fişi gönder</a>` : ''}</div>
+      ${busDatalists(cat)}
       ${Object.keys(byDay).length ? Object.entries(byDay).map(([day, rows]) => { const t = new Date(day + 'T00:00:00'); return `<h2>${trDate(day)} ${['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'][t.getDay()]} <span class="small muted">${rows.length} hizmet</span></h2>
         <div class="tbl-wrap"><table class="ops"><thead><tr><th>Grup</th><th>Hizmet</th><th>Tarih</th>${F.map(([, l]) => `<th>${l}</th>`).join('')}<th></th></tr></thead><tbody>${rows.map(row).join('')}</tbody></table></div>`; }).join('')
         : '<div class="empty">Bu tarihlerde ek hizmet yok. Grubun "Ek hizmetler" bölümüne transfer, tur ya da rehber ekleyin.</div>'}`;
@@ -1467,6 +1523,13 @@
     qs('#oFrom', main).onchange = (e) => set({ from: e.target.value });
     qs('#oDays', main).onchange = (e) => set({ days: e.target.value });
     qs('#oQ', main).onkeydown = (e) => { if (e.key === 'Enter') set({ q: e.target.value.trim() }); };
+    qs('#oFirm', main).onchange = (e) => set({ firma: e.target.value });
+    // Firma değişince araç / şoför önerileri o firmanın listesinden gelir
+    qsa('select[data-k=bus_firm_id]', main).forEach((sel) => sel.addEventListener('change', () => {
+      const tr = sel.closest('tr');
+      ['vehicle', 'driver'].forEach((k) => { const el = qs(`[data-k=${k}]`, tr); if (sel.value) el.setAttribute('list', `dl${k[0]}-${sel.value}`); else el.removeAttribute('list'); });
+      tr.dispatchEvent(new Event('input', { bubbles: true }));
+    }));
     qs('#oPrint', main).onclick = () => window.print();
     qsa('tr[data-id]', main).forEach((tr) => {
       const btn = qs('.osave', tr);
@@ -1475,10 +1538,323 @@
       btn.onclick = async () => {
         const body = { id: +tr.dataset.id };
         qsa('[data-k]', tr).forEach((el) => { body[el.dataset.k] = el.value; });
-        try { await api('operasyon_kaydet', {}, body); btn.disabled = true; btn.textContent = '✓'; S.dirty = qsa('.osave:not([disabled])', main).length > 0; tr.classList.toggle('unplanned', !body.service_date); toast('Plan kaydedildi.', 'ok'); }
+        try {
+          const res = await api('operasyon_kaydet', {}, body); btn.disabled = true; btn.textContent = '✓'; S.dirty = qsa('.osave:not([disabled])', main).length > 0; tr.classList.toggle('unplanned', !body.service_date);
+          if ((res.conflicts || []).length) toast('Kaydedildi, ama dikkat: ' + res.conflicts.join(' '), 'err'); else toast('Plan kaydedildi.', 'ok');
+        }
         catch (er) { toast(er.message, 'err'); }
       };
     });
+  }
+
+  /* ================= OTOBÜS FİRMALARI ================= */
+  // Firma, araç, şoför ve fiyat listesi: seçim kutuları için bir kez yüklenir; firma sayfasında değişince yenilenir.
+  let busCat = null;
+  const busCatalog = (force = false) => { if (!busCat || force) busCat = api('otobus_katalog').catch((e) => { busCat = null; throw e; }); return busCat; };
+  const busFirmName = (cat, id) => (cat && id ? (cat.firms.find((f) => +f.id === +id) || {}).name : '') || '';
+  const vtypeName = (t, vt) => (vt && vt[t]) || t || '';
+  const busVehLabel = (v, vt) => `${v.plate} · ${vtypeName(v.vtype, vt)}${v.seats ? ' ' + v.seats + ' kişilik' : ''}`;
+  const busDrvLabel = (d) => `${d.name}${d.phone ? ' ' + d.phone : ''}`;
+  const busDatalists = (cat) => cat.firms.map((f) => `<datalist id="dlv-${f.id}">${f.vehicles.map((v) => `<option value="${esc(busVehLabel(v, cat.vtypes))}">`).join('')}</datalist>
+    <datalist id="dld-${f.id}">${f.drivers.map((d) => `<option value="${esc(busDrvLabel(d))}">`).join('')}</datalist>`).join('');
+  const driverLink = (token) => location.origin + location.pathname.replace(/[^/]*$/, '') + 'sofor.php?t=' + encodeURIComponent(token);
+  const waNum = (t) => { let n = String(t || '').replace(/\D+/g, ''); if (n.startsWith('0')) n = '90' + n.slice(1); else if (n.length === 10 && n[0] === '5') n = '90' + n; return n; };
+  const curMap = (o) => Object.entries(o || {}).filter(([, v]) => v).map(([c, v]) => money0(v, c)).join(' + ') || '—';
+
+  async function viewBusFirms(main, p) {
+    const t = today(), d0 = new Date(t + 'T00:00:00');
+    const first = (k) => iso(new Date(d0.getFullYear(), d0.getMonth() + k, 1));
+    const pre = [['Bu hafta', addDays(t, -((d0.getDay() + 6) % 7)), addDays(t, 7 - ((d0.getDay() + 6) % 7))], ['Bu ay', first(0), first(1)], ['Gelecek ay', first(1), first(2)], ['30 gün', t, addDays(t, 30)], ['90 gün', t, addDays(t, 90)]];
+    const from = p.from || pre[1][1], to = p.to || pre[1][2];
+    const set = (o) => go('#/otobus?' + new URLSearchParams(Object.assign({ from, to }, o)).toString());
+    main.innerHTML = '<div class="muted">Yükleniyor…</div>';
+    const [d, rp] = await Promise.all([api('otobus_firmalar', { from, to }), can('report') ? api('otobus_rapor', { from, to }).catch(() => null) : null]);
+    const card = (f) => {
+      const flags = [];
+      if (f.conflicts) flags.push(`<span class="flag err">${f.conflicts} çakışma</span>`);
+      if (f.unplanned) flags.push(`<span class="flag warn">${f.unplanned} işte saat/araç eksik</span>`);
+      if (!+f.active) flags.push('<span class="flag info">pasif</span>');
+      if (!flags.length && f.jobs) flags.push('<span class="flag ok">Tamam</span>');
+      const bal = f.balance ? Object.entries(f.balance).filter(([, x]) => x.balance) : [];
+      return `<div class="hcard bcard ${f.conflicts ? 'f-err' : f.unplanned ? 'f-warn' : f.jobs ? 'f-ok' : ''}" data-id="${f.id}" tabindex="0">
+        <div class="cover bus" role="img" aria-label="${esc(f.name)}"></div>
+        <div><div class="name">${esc(f.name)}</div><div class="meta">${esc(f.contact_name || '')}${f.contact_name && f.phone ? ' · ' : ''}${esc(f.phone || '')}</div>
+          <div class="meta">${f.vehicles} araç · ${f.drivers} şoför</div></div>
+        <div><div class="profit">${f.jobs} iş</div><div class="sub"><span>Alış ${curMap(f.buy)}</span></div>
+          ${bal.length ? `<div class="sub"><span>Bakiye ${bal.map(([c, x]) => `<b class="${x.balance > 0 ? 'neg' : ''}">${money0(x.balance, c)}</b>`).join(' ')}</span></div>` : ''}</div>
+        <div class="flags">${flags.join('')}</div></div>`;
+    };
+    const R = rp ? rp.firms : [];
+    main.innerHTML = `<div class="row"><h1>Otobüs firmaları</h1><span class="spacer"></span>
+        ${can('cari') ? '<a class="btn" href="#/otobus-cari">Firma carileri</a>' : ''}${can('bus') ? '<button class="primary" id="addBus">+ Firma ekle</button>' : ''}</div>
+      <div class="small muted">Transfer ve turlarda çalıştığımız otobüs firmaları. Grubun ek hizmetinde ya da Operasyon sayfasında hizmete firma, araç ve şoför seçilir; alış fiyatı firmanın fiyat listesinden gelir.
+        Kartlardaki iş sayısı ve alış ${trDate(from)} – ${trDate(addDays(to, -1))} arası.</div>
+      <div class="filters"><div class="quick">${pre.map(([l, f, tt]) => `<button data-f="${f}" data-t="${tt}" class="${f === from && tt === to ? 'on' : ''}">${l}</button>`).join('')}</div>
+        <label class="f">Başlangıç<input type="date" id="bF" value="${from}"></label><label class="f">Bitiş<input type="date" id="bT" value="${to}"></label>
+        <label class="f">Ara<input id="bQ" type="search" placeholder="Firma, kişi, telefon"></label></div>
+      ${d.unassigned ? `<div class="panel" style="border-color:var(--warn);background:var(--warn-bg);margin-bottom:10px"><b>${d.unassigned} transfer / tur</b> bu tarihlerde henüz bir firmaya atanmamış. <a href="#/operasyon?firma=yok&from=${from}&days=${Math.min(31, Math.max(1, nightsBetween(from, to)))}">Operasyon sayfasında gör ve ata</a></div>` : ''}
+      ${d.firms.length ? `<div class="hotels" id="bCards">${d.firms.map(card).join('')}</div>` : `<div class="empty">Henüz otobüs firması yok.${can('bus') ? ' Sağ üstteki <b>+ Firma ekle</b> ile başlayın; sonra firmanın araçlarını, şoförlerini ve fiyat listesini girin.' : ''}</div>`}
+      ${R.length ? `<h2>Firmalara göre iş ve kâr <span class="small muted">(konfirme gruplar, iş tarihi ${trDate(from)} – ${trDate(addDays(to, -1))})</span></h2>
+        <div class="tbl-wrap"><table><thead><tr><th>Firma</th><th class="num">İş</th><th class="num">Alış</th><th class="num">Satış</th><th class="num">Kâr (EUR)</th><th class="num">Kâr (TL)</th></tr></thead><tbody>
+        ${R.map((r) => `<tr class="click" data-id="${r.firm_id}"><td><b>${esc(r.firm)}</b>${r.unknown ? ` <span class="small muted">(${r.unknown} iş kursuz)</span>` : ''}</td><td class="num">${r.jobs}</td><td class="num">${curMap(r.buy)}</td><td class="num">${curMap(r.sell)}</td>
+          <td class="num"><b class="${r.profit_eur < 0 ? 'neg' : ''}">${money0(r.profit_eur, 'EUR')}</b></td><td class="num">${money0(r.profit_try, 'TRY')}</td></tr>`).join('')}</tbody></table></div>
+        <div class="small muted">Kâr = hizmetin satışı eksi otobüs alışı; grubun kuruyla (yoksa son kurla) çevrilir. Grubun toplam kârı Oteller ve Raporlar sayfasındadır.</div>` : ''}`;
+    qsa('.quick button', main).forEach((b) => b.onclick = () => set({ from: b.dataset.f, to: b.dataset.t }));
+    qs('#bF', main).onchange = (e) => set({ from: e.target.value });
+    qs('#bT', main).onchange = (e) => set({ to: e.target.value });
+    const cards = qs('#bCards', main);
+    if (cards) {
+      qs('#bQ', main).addEventListener('input', (e) => { const q = normTr(e.target.value.trim()); qsa('.bcard', cards).forEach((c) => { c.hidden = q && !normTr(c.textContent).includes(q); }); });
+      qsa('.bcard', cards).forEach((c) => { c.onclick = () => go(`#/otobus/${c.dataset.id}`); c.onkeydown = (e) => { if (e.key === 'Enter') go(`#/otobus/${c.dataset.id}`); }; });
+    }
+    qsa('tr.click', main).forEach((r) => r.onclick = () => go('#/otobus/' + r.dataset.id));
+    const ab = qs('#addBus', main); if (ab) ab.onclick = () => busFirmForm(null, (f) => go('#/otobus/' + f.id));
+  }
+
+  async function busFirmForm(f, after) {
+    const v = (k) => esc(f ? f[k] ?? '' : '');
+    const r = await modal(f ? 'Firma bilgileri' : 'Yeni otobüs firması', `<div class="grid-form">
+      <label class="f wide">Firma adı<input name="name" value="${v('name')}" required></label>
+      <label class="f">Yetkili kişi<input name="contact_name" value="${v('contact_name')}"></label>
+      <label class="f">Telefon<input name="phone" value="${v('phone')}" inputmode="tel"></label>
+      <label class="f">WhatsApp (boşsa telefon)<input name="whatsapp" value="${v('whatsapp')}" inputmode="tel" placeholder="0532 000 00 00"></label>
+      <label class="f">E-posta (fiş buraya gider)<input name="email" value="${v('email')}" placeholder="ornek@firma.com"></label>
+      <label class="f wide">IBAN<input name="iban" value="${v('iban')}"></label>
+      <label class="f wide">Vergi / fatura bilgisi<textarea name="tax_info">${v('tax_info')}</textarea></label>
+      <label class="f wide">Notlar (ödeme anlaşması, çalışma şekli)<textarea name="notes">${v('notes')}</textarea></label>
+      ${f ? `<label class="f"><span><input type="checkbox" name="active" ${+f.active ? 'checked' : ''}> Aktif</span></label>` : ''}</div>`, { ok: 'Kaydet' });
+    if (!r) return;
+    try {
+      const saved = await api('otobus_firma_kaydet', {}, Object.assign(r, f ? { id: f.id, version: f.version } : {}, f ? { active: r.active ? 1 : 0 } : {}));
+      busCatalog(true); toast('Firma kaydedildi.', 'ok');
+      if (after) after(saved); else route();
+    } catch (e) { toast(e.message, 'err'); }
+  }
+
+  async function viewBusFirm(main, id, p) {
+    main.innerHTML = '<div class="muted">Yükleniyor…</div>';
+    const calFrom = p.from || today(), calDays = Math.max(7, Math.min(31, +(p.days || 14)));
+    const fisFrom = p.fis_from || addDays(today(), 1), fisTo = p.fis_to || fisFrom;
+    const [f, cal] = await Promise.all([api('otobus_firma', { id }), api('otobus_takvim', { id, from: calFrom, days: calDays })]);
+    const ed = can('bus'), VT = f.vtypes;
+    const nav = (o) => go(`#/otobus/${id}?` + new URLSearchParams(Object.assign({ from: calFrom, days: calDays }, o)).toString());
+    const tel = (x) => x ? `<a href="tel:${esc(String(x).replace(/[^\d+]/g, ''))}">${esc(x)}</a>` : '';
+    const calCell = (jobs) => jobs.map((j) => `<a class="bjob ${j.conflict ? 'bad' : ''}" href="#/grup/${j.booking_id}" title="${esc([j.kind, j.route, j.driver, j.people ? j.people + ' kişi' : '', ...(j.conflict || [])].filter(Boolean).join('\n'))}"><b>${esc(j.time || '--:--')}</b> ${esc(j.code || '')}<br><span>${esc(j.kind)}</span></a>`).join('');
+    const vehRow = (v) => `<tr data-v="${v.id}" class="${+v.active ? '' : 'muted'}"><td><b>${esc(v.plate)}</b></td><td>${esc(vtypeName(v.vtype, VT))}</td><td class="num">${v.seats || ''}</td><td>${v.model_year || ''}</td><td class="small">${esc(v.note || '')}</td><td>${+v.active ? '' : 'pasif'}</td><td>${ed ? '<button class="link evh">Düzenle</button>' : ''}</td></tr>`;
+    const drvRow = (d) => `<tr data-d="${d.id}" class="${+d.active ? '' : 'muted'}"><td><b>${esc(d.name)}</b></td><td>${tel(d.phone)}</td><td class="small">${esc(d.languages || '')}</td>
+      <td class="nowrap">${d.token && +d.active ? `<button class="link cpl">Linki kopyala</button> · <a href="${esc(driverLink(d.token))}" target="_blank" rel="noopener">Aç</a>${d.phone ? ` · <a href="https://wa.me/${waNum(d.phone)}?text=${encodeURIComponent('Lux Locations iş programınız: ' + driverLink(d.token))}" target="_blank" rel="noopener">WhatsApp'la gönder</a>` : ''}${ed ? ' · <button class="link rel" title="Eski link kapanır">Yenile</button>' : ''}` : (+d.active ? '' : 'pasif')}</td>
+      <td>${ed ? '<button class="link edr">Düzenle</button>' : ''}</td></tr>`;
+    const prRow = (x) => `<tr data-p="${x.id}"><td><b>${esc(x.route)}</b></td><td>${esc(x.vtype ? vtypeName(x.vtype, VT) : 'Hepsi')}</td><td class="num"><b>${money(x.price, x.currency)}</b></td><td class="small">${x.date_from || x.date_to ? `${trDate(x.date_from) || '…'} – ${trDate(x.date_to) || '…'}` : 'süresiz'}</td><td class="small">${esc(x.note || '')}</td>
+      <td class="nowrap">${ed ? '<button class="link epr">Düzenle</button> <button class="link dpr" style="color:var(--err)" title="Sil">✕</button>' : ''}</td></tr>`;
+    main.innerHTML = `<div class="row"><a href="#/otobus">← Otobüs firmaları</a><span class="spacer"></span><a href="#/operasyon?firma=${id}">Operasyonda işleri</a>${can('cari') ? `<a class="btn" href="#/otobus-cari/${id}">Cari ve fatura kontrolü</a>` : ''}${ed ? '<button id="editF">Firma bilgileri</button>' : ''}</div>
+      <div class="hhead"><div class="cover bus" style="width:160px"></div><div><h1 style="margin:0">${esc(f.name)} ${+f.active ? '' : '<span class="badge">pasif</span>'}</h1>
+        <div class="small">${[f.contact_name && esc(f.contact_name), f.phone && tel(f.phone), f.whatsapp && `<a href="https://wa.me/${waNum(f.whatsapp)}" target="_blank" rel="noopener">WhatsApp</a>`, f.email && `<a href="mailto:${esc(f.email)}">${esc(f.email)}</a>`].filter(Boolean).join(' · ') || '<span class="muted">İletişim bilgisi yok.</span>'}</div>
+        ${f.iban ? `<div class="small muted">IBAN: ${esc(f.iban)}</div>` : ''}${f.notes ? `<div class="small" style="white-space:pre-wrap;margin-top:4px">${esc(f.notes)}</div>` : ''}</div></div>
+
+      <h2>Araç takvimi <span class="small muted">${cal.jobs} iş${cal.conflicts ? ` · <b class="neg">${cal.conflicts} çakışma</b>` : ''}</span></h2>
+      <div class="filters"><button id="cPrev">← ${calDays} gün</button><label class="f">Başlangıç<input type="date" id="cFrom" value="${calFrom}"></label><button id="cNext">${calDays} gün →</button><button id="cToday">Bugün</button>
+        <label class="f">Gösterilen<select id="cDays">${[7, 14, 31].map((n) => `<option ${n === calDays ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>
+      ${cal.rows.length ? `<div class="tbl-wrap"><table class="bcal"><thead><tr><th>Araç</th>${cal.dates.map((x) => { const dd = new Date(x + 'T00:00:00'); return `<th class="${x === today() ? 'tdy' : ''}">${DOW[dd.getDay()]}<br>${x.slice(8, 10)}.${x.slice(5, 7)}</th>`; }).join('')}</tr></thead>
+        <tbody>${cal.rows.map((r) => `<tr><td class="lbl"><b>${esc(r.label)}</b><br><span class="small muted">${esc(r.sub)}</span></td>${r.cells.map((c) => `<td>${calCell(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+        <div class="small muted">Kırmızı iş: aynı araç ya da şoför 2 saatten yakın başka bir işe de yazılmış. İşe tıklayınca grup açılır; saat, araç ve şoför Operasyon sayfasından da değişir.</div>`
+        : '<div class="empty">Önce firmanın araçlarını ekleyin; işlere araç seçildikçe takvim dolar.</div>'}
+
+      <h2>Transfer fişi</h2>
+      <div class="panel"><div class="row" style="align-items:flex-end;flex-wrap:wrap">
+        <label class="f">İlk gün<input type="date" id="fsF" value="${fisFrom}"></label><label class="f">Son gün<input type="date" id="fsT" value="${fisTo}"></label>
+        <label class="f"><span><input type="checkbox" id="fsN"> Misafir isimleri de olsun (rooming list)</span></label>
+        <button id="fsP">Yazdır / PDF</button>${can('booking') ? `<button class="primary" id="fsM">E-postayla gönder</button><button id="fsW">WhatsApp mesajı</button>` : ''}</div>
+        <div class="small muted" style="margin-top:6px">Fişte tarih, saat, grup kodu, otel, uçuş, nereden-nereye, kişi sayısı, araç, şoför ve rehber yazar; fiyat yazmaz. E-posta reservation@ adresinden gider. WhatsApp mesajı sizin WhatsApp'ınızda hazır açılır, gönder tuşuna siz basarsınız.</div>
+        ${f.sends.length ? `<div class="small" style="margin-top:8px"><b>Son gönderimler:</b> ${f.sends.map((x) => `<div>${trDT(x.at)} · ${x.channel === 'eposta' ? 'E-posta' : 'WhatsApp'} · ${trDate(x.date_from)}${x.date_to !== x.date_from ? '–' + trDate(x.date_to) : ''} · ${x.jobs} iş · ${esc(x.user_name || '')}${x.to_addr ? ' → ' + esc(x.to_addr) : ''}${!+x.ok ? ` <span class="neg">gönderilemedi: ${esc(x.error || '')}</span>` : x.error ? ` <span class="muted">(${esc(x.error)})</span>` : ''}</div>`).join('')}</div>` : ''}</div>
+
+      <h2>Araçlar ${ed ? '<button class="link" id="addV">+ Araç ekle</button>' : ''}</h2>
+      <div class="tbl-wrap"><table><thead><tr><th>Plaka</th><th>Tip</th><th class="num">Koltuk</th><th>Model</th><th>Not</th><th></th><th></th></tr></thead><tbody>${f.vehicles.map(vehRow).join('') || '<tr><td colspan="7" class="muted">Araç yok.</td></tr>'}</tbody></table></div>
+
+      <h2>Şoförler ${ed ? '<button class="link" id="addD">+ Şoför ekle</button>' : ''}</h2>
+      <div class="small muted">Her şoförün kendi linki vardır: giriş yapmadan telefondan bugünün ve sonraki 2 günün işlerini, uçuşu, misafir listesini ve rehberi görür. Fiyat görmez. "Yenile" eski linki kapatır; şoförü pasif yapınca da link kapanır.</div>
+      <div class="tbl-wrap"><table><thead><tr><th>Ad</th><th>Telefon</th><th>Diller</th><th>Şoför linki</th><th></th></tr></thead><tbody>${f.drivers.map(drvRow).join('') || '<tr><td colspan="5" class="muted">Şoför yok.</td></tr>'}</tbody></table></div>
+
+      <h2>Fiyat listesi ${ed ? '<button class="link" id="addP">+ Fiyat ekle</button>' : ''}</h2>
+      <div class="small muted">Grupta hizmete bu firmayı seçince, buradaki fiyattan seçip alışı tek tıkla doldurursunuz. Fiyat her işte pazarlıkla belirleniyorsa listeyi boş bırakabilirsiniz.</div>
+      <div class="tbl-wrap"><table><thead><tr><th>Güzergâh / hizmet</th><th>Araç tipi</th><th class="num">Fiyat (alış)</th><th>Geçerli</th><th>Not</th><th></th></tr></thead><tbody>${f.prices.map(prRow).join('') || '<tr><td colspan="6" class="muted">Fiyat yok.</td></tr>'}</tbody></table></div>
+
+      ${f.history.length ? `<h2>Son değişiklikler</h2><div class="panel hist">${f.history.map((x) => `<div class="h"><b>${esc(x.user_name || '')}</b> · <span class="muted">${trDT(x.at)}</span><br>${esc(x.summary)}</div>`).join('')}</div>` : ''}`;
+
+    qs('#cPrev', main).onclick = () => nav({ from: addDays(calFrom, -calDays) });
+    qs('#cNext', main).onclick = () => nav({ from: addDays(calFrom, calDays) });
+    qs('#cToday', main).onclick = () => nav({ from: today() });
+    qs('#cFrom', main).onchange = (e) => nav({ from: e.target.value });
+    qs('#cDays', main).onchange = (e) => nav({ days: e.target.value });
+    const ef = qs('#editF', main); if (ef) ef.onclick = () => busFirmForm(f);
+    const fis = () => ({ firm_id: id, from: qs('#fsF', main).value, to: qs('#fsT', main).value || qs('#fsF', main).value, names: qs('#fsN', main).checked ? 1 : 0 });
+    qs('#fsP', main).onclick = () => { const x = fis(); window.open(`otobus-fis.php?firma=${id}&from=${x.from}&to=${x.to}${x.names ? '&isim=1' : ''}`, '_blank', 'noopener'); };
+    const fm = qs('#fsM', main);
+    if (fm) fm.onclick = async () => {
+      const x = fis();
+      const r = await modal('Transfer fişini e-postayla gönder', `<div class="grid-form">
+        <label class="f wide">Alıcı<input name="to_addr" value="${esc(f.email || '')}" placeholder="firma@ornek.com"></label>
+        <label class="f wide">Kopya (CC)<input name="cc" placeholder="isteğe bağlı"></label>
+        <label class="f wide">Fişin üstüne kısa not<textarea name="message" placeholder="ör. Merhaba, yarınki işlerimiz aşağıdadır. Plaka ve şoför bilgisini rica ederiz."></textarea></label></div>
+        <p class="small muted">${trDate(x.from)}${x.to !== x.from ? ' – ' + trDate(x.to) : ''} arasındaki işler gider${x.names ? ', misafir isimleriyle' : ''}. ${S.egitim ? '<b>Eğitim bölümünde gerçek e-posta gitmez.</b>' : ''}</p>`, { ok: 'Gönder' });
+      if (!r) return;
+      try { const res = await api('otobus_fis_eposta', {}, Object.assign(x, r)); toast(res.egitim ? 'Eğitim: e-posta gönderilmiş sayıldı (gerçekte gitmedi).' : 'Transfer fişi gönderildi.', 'ok'); route(); } catch (e) { toast(e.message, 'err'); }
+    };
+    const fw = qs('#fsW', main);
+    if (fw) fw.onclick = async () => {
+      const win = window.open('', '_blank');
+      try {
+        const res = await api('otobus_fis_whatsapp', {}, fis());
+        if (!res.number) toast('Firmanın WhatsApp / telefon numarası yok: WhatsApp açılınca kişiyi siz seçin.', 'err');
+        if (win) win.location = res.number ? res.url : 'https://wa.me/?text=' + encodeURIComponent(res.text); else location.href = res.url;
+      } catch (e) { if (win) win.close(); toast(e.message, 'err'); }
+    };
+
+    const vehForm = async (v) => {
+      const r = await modal(v ? 'Aracı düzenle' : 'Araç ekle', `<div class="grid-form">
+        <label class="f">Plaka<input name="plate" value="${esc(v ? v.plate : '')}" required placeholder="34 ABC 123"></label>
+        <label class="f">Tip<select name="vtype">${Object.entries(VT).map(([k, l]) => `<option value="${k}" ${v && v.vtype === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+        <label class="f">Koltuk<input name="seats" inputmode="numeric" value="${v ? v.seats ?? '' : ''}"></label>
+        <label class="f">Model yılı<input name="model_year" inputmode="numeric" value="${v ? v.model_year ?? '' : ''}"></label>
+        <label class="f wide">Not<input name="note" value="${esc(v ? v.note || '' : '')}" placeholder="ör. Wi-Fi, buzdolabı, bagaj"></label>
+        ${v ? `<label class="f"><span><input type="checkbox" name="active" ${+v.active ? 'checked' : ''}> Aktif</span></label>` : ''}</div>`, { ok: 'Kaydet' });
+      if (!r) return;
+      try { await api('otobus_arac_kaydet', {}, Object.assign(r, { firm_id: id }, v ? { id: v.id, active: r.active ? 1 : 0 } : {})); busCatalog(true); toast('Araç kaydedildi.', 'ok'); route(); } catch (e) { toast(e.message, 'err'); }
+    };
+    const drvForm = async (dv) => {
+      const r = await modal(dv ? 'Şoförü düzenle' : 'Şoför ekle', `<div class="grid-form">
+        <label class="f">Ad soyad<input name="name" value="${esc(dv ? dv.name : '')}" required></label>
+        <label class="f">Telefon<input name="phone" value="${esc(dv ? dv.phone || '' : '')}" inputmode="tel"></label>
+        <label class="f wide">Konuştuğu diller<input name="languages" value="${esc(dv ? dv.languages || '' : '')}" placeholder="ör. Türkçe, İngilizce, Arapça"></label>
+        ${dv ? `<label class="f"><span><input type="checkbox" name="active" ${+dv.active ? 'checked' : ''}> Aktif (pasif şoförün linki kapanır)</span></label>` : ''}</div>`, { ok: 'Kaydet' });
+      if (!r) return;
+      try { await api('otobus_sofor_kaydet', {}, Object.assign(r, { firm_id: id }, dv ? { id: dv.id, active: r.active ? 1 : 0 } : {})); busCatalog(true); toast('Şoför kaydedildi.', 'ok'); route(); } catch (e) { toast(e.message, 'err'); }
+    };
+    const prForm = async (x) => {
+      const r = await modal(x ? 'Fiyatı düzenle' : 'Fiyat ekle', `<div class="grid-form">
+        <label class="f wide">Güzergâh / hizmet<input name="route" value="${esc(x ? x.route : '')}" required placeholder="ör. IST Havalimanı → Sultanahmet, Tam gün şehir turu"></label>
+        <label class="f">Araç tipi<select name="vtype"><option value="">Hepsi</option>${Object.entries(VT).map(([k, l]) => `<option value="${k}" ${x && x.vtype === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+        <label class="f">Fiyat (alış)<input name="price" inputmode="decimal" value="${x ? x.price : ''}" required></label>
+        <label class="f">Para<select name="currency">${S.consts.currencies.map((c) => `<option ${(x ? x.currency : 'EUR') === c ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
+        <label class="f">Geçerli başlangıç<input type="date" name="date_from" value="${x ? x.date_from || '' : ''}"></label>
+        <label class="f">Geçerli bitiş<input type="date" name="date_to" value="${x ? x.date_to || '' : ''}"></label>
+        <label class="f wide">Not<input name="note" value="${esc(x ? x.note || '' : '')}" placeholder="ör. gece 00-06 arası +20%"></label></div>`, { ok: 'Kaydet' });
+      if (!r) return;
+      try { await api('otobus_fiyat_kaydet', {}, Object.assign(r, { firm_id: id }, x ? { id: x.id } : {})); busCatalog(true); toast('Fiyat kaydedildi.', 'ok'); route(); } catch (e) { toast(e.message, 'err'); }
+    };
+    const on = (sel, fn) => { const el = qs(sel, main); if (el) el.onclick = fn; };
+    on('#addV', () => vehForm(null)); on('#addD', () => drvForm(null)); on('#addP', () => prForm(null));
+    qsa('.evh', main).forEach((b) => b.onclick = () => vehForm(f.vehicles.find((v) => v.id == b.closest('tr').dataset.v)));
+    qsa('.edr', main).forEach((b) => b.onclick = () => drvForm(f.drivers.find((v) => v.id == b.closest('tr').dataset.d)));
+    qsa('.epr', main).forEach((b) => b.onclick = () => prForm(f.prices.find((v) => v.id == b.closest('tr').dataset.p)));
+    qsa('.dpr', main).forEach((b) => b.onclick = async () => {
+      if (!(await confirmBox('Fiyatı sil', 'Bu fiyat satırı silinecek (işlem kaydında kalır). Daha önce girilmiş alışlar değişmez.', 'Sil', true))) return;
+      try { await api('otobus_fiyat_sil', {}, { id: +b.closest('tr').dataset.p }); busCatalog(true); toast('Fiyat silindi.', 'ok'); route(); } catch (e) { toast(e.message, 'err'); }
+    });
+    qsa('.cpl', main).forEach((b) => b.onclick = async () => {
+      const dv = f.drivers.find((v) => v.id == b.closest('tr').dataset.d);
+      const url = driverLink(dv.token);
+      try { await navigator.clipboard.writeText(url); toast('Link kopyalandı; şoföre WhatsApp ya da SMS ile gönderin.', 'ok'); }
+      catch (e) { await modal('Şoför linki', `<input value="${esc(url)}" readonly onfocus="this.select()" style="width:100%">`, { ok: 'Tamam', cancel: '' }); }
+    });
+    qsa('.rel', main).forEach((b) => b.onclick = async () => {
+      if (!(await confirmBox('Linki yenile', 'Şoförün eski linki artık açılmayacak; yeni linki şoföre göndermeniz gerekir.', 'Yenile'))) return;
+      try { await api('otobus_sofor_link', {}, { id: +b.closest('tr').dataset.d }); toast('Yeni link hazır.', 'ok'); route(); } catch (e) { toast(e.message, 'err'); }
+    });
+    if (p.fis_from) setTimeout(() => qs('#fsF', main).scrollIntoView({ block: 'center' }), 50);
+  }
+
+  /* ---------- otobüs firması carisi ve fatura kontrolü ---------- */
+  async function viewBusCariList(main) {
+    const d = await api('otobus_cari_liste');
+    const tot = {};
+    d.firms.forEach((h) => Object.entries(h.totals).forEach(([c, t]) => { tot[c] = tot[c] || { balance: 0, due: 0 }; tot[c].balance += t.balance; tot[c].due += t.due; }));
+    main.innerHTML = `<div class="row"><a href="#/otobus">← Otobüs firmaları</a></div><div class="row"><h1>Otobüs firması carileri</h1></div>
+      <div class="small muted" style="margin-bottom:10px">Borç: konfirme, konaklamada ve kapanmış grupların firmaya atanmış transfer / tur alışları. Ödeme: firmaya yaptığımız ödemeler. <b>Vadesi gelen</b>: işi yapılmış, ödenmemiş kısım.</div>
+      <div class="totals">${Object.entries(tot).map(([c, t]) => `<div class="card"><div class="l">Firmalara borcumuz ${esc(c)} <span class="muted">(vadesi gelen ${money0(t.due)})</span></div><div class="v ${t.balance > 0 ? 'neg' : ''}">${money0(t.balance, c)}</div></div>`).join('') || '<div class="muted small">Henüz firmaya atanmış konfirme iş ya da ödeme yok.</div>'}</div>
+      <div class="tbl-wrap"><table><thead><tr><th>Firma</th><th class="num">Alış (borç)</th><th class="num">Ödenen</th><th class="num">Bakiye</th><th class="num">Vadesi gelen</th><th>Son ödeme</th></tr></thead><tbody>
+      ${d.firms.map((h) => { const T = Object.entries(h.totals); return `<tr class="click" data-id="${h.id}"><td><b>${esc(h.name)}</b></td>
+        <td class="num">${T.map(([c, t]) => money0(t.debit, c)).join('<br>')}</td><td class="num">${T.map(([c, t]) => money0(t.credit, c)).join('<br>')}</td>
+        <td class="num">${T.map(([c, t]) => `<b class="${t.balance > 0 ? 'neg' : ''}">${money0(t.balance, c)}</b>`).join('<br>')}</td><td class="num">${T.map(([c, t]) => t.due ? money0(t.due, c) : '—').join('<br>')}</td><td>${trDate(h.last_payment)}</td></tr>`; }).join('') || '<tr><td colspan="6" class="muted">Kayıt yok.</td></tr>'}
+      </tbody></table></div>`;
+    qsa('tr.click', main).forEach((r) => r.onclick = () => go('#/otobus-cari/' + r.dataset.id));
+  }
+
+  async function viewBusCari(main, id) {
+    const d = await api('otobus_cari', { id });
+    const c = d.cari, T = Object.entries(c.totals);
+    main.innerHTML = `<div class="row"><a href="#/otobus-cari">← Firma carileri</a><span class="spacer"></span><a href="#/otobus/${id}">Firma sayfası</a></div>
+      <div class="row"><h1>${esc(d.firm.name)} · cari</h1></div>${d.firm.iban ? `<div class="small muted">IBAN: ${esc(d.firm.iban)}</div>` : ''}
+      <div class="totals">${T.map(([cur, t]) => `<div class="card"><div class="l">Bakiye ${esc(cur)} <span class="muted">(alış ${money0(t.debit)} · ödenen ${money0(t.credit)} · vadesi gelen ${money0(t.due)})</span></div><div class="v ${t.balance > 0 ? 'neg' : ''}">${money(t.balance, cur)}</div></div>`).join('') || '<div class="muted small">Henüz firmaya atanmış konfirme iş ya da ödeme yok.</div>'}</div>
+
+      <h2>Fatura / döküm kontrolü</h2>
+      <div class="panel">
+        <div class="small muted" style="margin-bottom:8px">Firmanın faturasını ya da ay sonu dökümünü kontrol edin: satırları Excel'den kopyalayıp yapıştırın (her satırda tarih ve tutar, varsa LUX kodu) ya da fotoğrafını / PDF'ini yükleyin. Panel her satırı bu firmaya atanmış işlerle karşılaştırır; tutmayan tutar, panelde olmayan iş ve faturada unutulan iş kırmızı görünür.</div>
+        <div class="row" style="align-items:flex-end;flex-wrap:wrap">
+          <label class="f" style="flex:1;min-width:260px">Döküm satırları<textarea id="fkT" rows="5" placeholder="12.12.2026  LUX6304  IST Havalimanı - Otel  250 EUR&#10;14.12.2026  LUX6301  Şehir turu  300"></textarea></label>
+          <label class="f">Para birimi (yazmıyorsa)<select id="fkC">${S.consts.currencies.map((x) => `<option ${x === (T[0] ? T[0][0] : 'EUR') ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
+          <button id="fkRead">Satırları oku</button>
+          <label class="btn" style="cursor:pointer">Fotoğraf / PDF yükle<input type="file" id="fkF" accept="image/*,application/pdf" hidden></label></div>
+        <div id="fkRows"></div><div id="fkRes"></div></div>
+
+      <h2>Hareketler</h2>
+      <form class="panel row" id="bpF" style="align-items:flex-end">
+        <label class="f">Tarih<input type="date" name="pay_date" value="${today()}" required></label>
+        <label class="f">Tutar<input name="amount" inputmode="decimal" required style="width:120px"></label>
+        <label class="f">Para<select name="currency">${S.consts.currencies.map((x) => `<option ${x === (T[0] ? T[0][0] : 'EUR') ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
+        <label class="f">Şekli<select name="method">${Object.entries(c.methods).map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('')}</select></label>
+        <label class="f" style="flex:1;min-width:160px">Not<input name="note" placeholder="ör. dekont no, hangi fatura"></label>
+        <button class="primary">Firmaya ödeme ekle</button></form>
+      <div class="tbl-wrap"><table><thead><tr><th>Tarih</th><th>Hareket</th><th>Açıklama</th><th class="num">Borç (alış)</th><th class="num">Ödeme</th><th class="num">Bakiye</th><th></th></tr></thead><tbody>
+      ${c.rows.map((r) => `<tr><td class="nowrap">${trDate(r.date)}</td><td>${r.type === 'alis' ? `Alış${r.due ? '' : ' <span class="small muted">(iş daha yapılmadı)</span>'}` : '<b style="color:var(--ok)">Ödeme</b>'}${r.booking_id ? ` · <a href="#/grup/${r.booking_id}">${esc(r.code || '#' + r.booking_id)}</a>` : ''}</td><td class="small">${esc(r.text)}</td>
+        <td class="num">${r.debit ? money(r.debit, r.currency) : ''}</td><td class="num">${r.credit ? money(r.credit, r.currency) : ''}</td><td class="num"><b class="${r.balance > 0 ? 'neg' : ''}">${money(r.balance, r.currency)}</b></td>
+        <td>${r.type === 'odeme' ? `<button class="link" data-delbp="${r.id}" style="color:var(--err)" title="Sil">✕</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">Hareket yok.</td></tr>'}
+      </tbody></table></div>`;
+    const f = qs('#bpF', main);
+    f.onsubmit = async (e) => { e.preventDefault(); try { await api('otobus_odeme_kaydet', {}, Object.assign(Object.fromEntries(new FormData(f)), { firm_id: id })); toast('Ödeme kaydedildi.', 'ok'); route(); } catch (er) { toast(er.message, 'err'); } };
+    qsa('[data-delbp]', main).forEach((b) => b.onclick = async () => {
+      if (!(await confirmBox('Ödemeyi sil', 'Bu ödeme kaydı silinecek (işlem kaydında kalır).', 'Sil', true))) return;
+      try { await api('otobus_odeme_sil', {}, { id: +b.dataset.delbp }); toast('Ödeme silindi.', 'ok'); route(); } catch (er) { toast(er.message, 'err'); }
+    });
+    // Fatura kontrolü: okunan satırlar düzenlenebilir tabloya gelir, sonra karşılaştırılır
+    const rowsBox = qs('#fkRows', main), resBox = qs('#fkRes', main);
+    const CURS = S.consts.currencies;
+    const showRows = (lines) => {
+      resBox.innerHTML = '';
+      if (!lines.length) { rowsBox.innerHTML = '<div class="small neg" style="margin-top:8px">Satır bulunamadı: her satırda bir tarih (ya da LUX kodu) ve tutar olmalı.</div>'; return; }
+      rowsBox.innerHTML = `<div class="tbl-wrap" style="margin-top:10px"><table class="edit"><thead><tr><th>Tarih</th><th>Grup kodu</th><th>Açıklama</th><th>Tutar</th><th>Para</th><th></th></tr></thead><tbody>
+        ${lines.map((l) => `<tr><td><input type="date" data-k="date" value="${esc(l.date || '')}"></td><td><input data-k="code" value="${esc(l.code || '')}" style="width:100px"></td><td><input data-k="desc" value="${esc(l.desc || '')}"></td>
+          <td><input data-k="amount" inputmode="decimal" value="${l.amount ?? ''}" style="width:100px"></td><td><select data-k="currency">${CURS.map((x) => `<option ${x === l.currency ? 'selected' : ''}>${x}</option>`).join('')}</select></td>
+          <td><button type="button" class="link rm" style="color:var(--err)">✕</button></td></tr>`).join('')}</tbody></table></div>
+        <div class="row" style="margin-top:8px"><span class="small muted">${lines.length} satır okundu; yanlış okunan yeri düzeltip kontrol edin.</span><span class="spacer"></span><button class="primary" id="fkGo">Panelle karşılaştır</button></div>`;
+      qsa('.rm', rowsBox).forEach((b) => b.onclick = () => b.closest('tr').remove());
+      qs('#fkGo', rowsBox).onclick = check;
+    };
+    const ST = { ok: ['✓', 'var(--ok)'], uyari: ['!', 'var(--warn)'], fark: ['✕', 'var(--err)'], yok: ['✕', 'var(--err)'] };
+    const check = async () => {
+      const lines = qsa('tbody tr', rowsBox).map((tr) => { const o = {}; qsa('[data-k]', tr).forEach((el) => { o[el.dataset.k] = el.value; }); return o; });
+      try {
+        const r = await api('otobus_fatura_kontrol', {}, { firm_id: id, lines });
+        resBox.innerHTML = `<div class="panel" style="margin-top:10px;border-color:${r.ok ? 'var(--ok)' : 'var(--err)'};background:${r.ok ? 'var(--ok-bg, #eaf6ee)' : 'var(--err-bg, #fdecea)'}">
+            <b>${r.ok ? 'Fatura panelle tutuyor.' : `${r.errors} satırda fark var${r.missing.length ? `, ${r.missing.length} iş faturada yok` : ''}.`}</b>
+            ${Object.entries(r.totals).map(([cur, t]) => `<div class="small">${cur}: faturada <b>${money(t.fatura, cur)}</b> · panelde (eşleşen işlerin alışı) <b>${money(t.panel, cur)}</b>${Math.abs(t.fatura - t.panel) >= 0.01 ? ` · fark <b class="neg">${money(t.fatura - t.panel, cur)}</b>` : ''}</div>`).join('')}</div>
+          <div class="tbl-wrap"><table><thead><tr><th></th><th>Faturada</th><th class="num">Tutar</th><th>Paneldeki iş</th><th>Sonuç</th></tr></thead><tbody>
+          ${r.lines.map((l) => `<tr><td style="color:${ST[l.state][1]};font-weight:700">${ST[l.state][0]}</td><td>${trDate(l.date)} ${esc(l.code || '')}<br><span class="small muted">${esc(l.desc || '')}</span></td><td class="num">${money(l.amount, l.currency)}</td>
+            <td>${l.job ? `<a href="#/grup/${l.job.booking_id}">${esc(l.job.code || '#' + l.job.booking_id)}</a> · ${trDate(l.job.day)} · ${esc(l.job.kind)}<br><span class="small muted">${esc(l.job.hotel || '')} · alış ${money(l.job.buy, l.job.currency)}</span>` : '—'}</td>
+            <td class="small" style="color:${l.state === 'ok' ? 'inherit' : ST[l.state][1]}">${esc(l.msg)}</td></tr>`).join('')}</tbody></table></div>
+          ${r.missing.length ? `<div class="panel small" style="background:var(--warn-bg)"><b>Panelde bu firmaya atanmış ama faturada olmayan işler:</b> ${r.missing.map((m) => `<a href="#/grup/${m.booking_id}">${esc(m.code || '#' + m.booking_id)}</a> (${trDate(m.day)} ${esc(m.kind)} ${money(m.buy, m.currency)})`).join(', ')}</div>` : ''}`;
+      } catch (e) { toast(e.message, 'err'); }
+    };
+    qs('#fkRead', main).onclick = async () => {
+      const text = qs('#fkT', main).value.trim();
+      if (!text) { toast('Önce satırları yapıştırın.', 'err'); return; }
+      try { const r = await api('otobus_fatura_metin', {}, { text, currency: qs('#fkC', main).value }); showRows(r.lines); } catch (e) { toast(e.message, 'err'); }
+    };
+    qs('#fkF', main).onchange = async (e) => {
+      const file = e.target.files[0]; if (!file) return;
+      rowsBox.innerHTML = '<div class="muted" style="margin-top:8px">Döküm okunuyor, 20-40 saniye sürebilir…</div>'; resBox.innerHTML = '';
+      try { const b = await fileToB64(file); const r = await api('otobus_fatura_oku', {}, b); showRows(r.lines); } catch (er) { rowsBox.innerHTML = ''; toast(er.message, 'err'); }
+      e.target.value = '';
+    };
   }
 
   /* ================= OTEL CARİSİ ================= */
