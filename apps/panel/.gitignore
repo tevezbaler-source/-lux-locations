@@ -5,3 +5,5 @@ data/backups/
 vendor/
 data/asistan-anahtar.php
 data/tcmb.json
+data/eposta.php
+data/m365-jeton.php

@@ -12,7 +12,7 @@ const ROLES = [
 
 // Rol => yapabildikleri ('bus' = otobüs firmalarını, araç/şoför/fiyat listesini düzenlemek; 'boat' = tekne firmalarını, tekneleri ve fiyat listesini düzenlemek)
 const PERMS = [
-    'yonetici'    => ['booking', 'hotel', 'agency', 'rate', 'users', 'audit', 'unlock', 'backup', 'talep', 'report', 'cari', 'bus', 'boat'],
+    'yonetici'    => ['booking', 'hotel', 'agency', 'rate', 'users', 'audit', 'unlock', 'backup', 'talep', 'report', 'cari', 'bus', 'boat', 'baglanti'],
     'operasyon'   => ['booking', 'hotel', 'agency', 'rate', 'talep', 'report', 'bus', 'boat'],
     'rezervasyon' => ['booking', 'hotel', 'agency', 'talep', 'bus', 'boat'],
     'muhasebe'    => ['rate', 'agency', 'report', 'cari'],
@@ -35,6 +35,7 @@ const PERM_LABELS = [
     'audit'   => 'İşlem kaydı',
     'backup'  => 'Yedek indirme',
     'users'   => 'Kullanıcılar ve yetkiler',
+    'baglanti' => 'Otel bağlantıları: API anahtarları, site fiyat ayarları',
 ];
 
 /** Kullanıcının geçerli yetkileri: kişi başı ayar varsa o, yoksa rolün yetkileri. Acente portalı her zaman yalnız portal. */
