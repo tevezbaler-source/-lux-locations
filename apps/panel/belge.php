@@ -11,7 +11,7 @@ date_default_timezone_set('Europe/Istanbul');
 header('Content-Type: text/html; charset=utf-8');
 header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
-header("Content-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; script-src 'unsafe-inline'");
+header("Content-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; script-src 'self' 'unsafe-inline'");
 
 lx_session_start();
 $user = current_user();
@@ -92,13 +92,14 @@ $title = ($tip === 'voucher' ? 'Voucher ' : ($tip === 'teklif' ? 'Offer ' : 'Ote
 </head>
 <body>
 <div class="bar">
-  <span class="hint">PDF için: Yazdır → Hedef: "PDF olarak kaydet"</span>
+  <span class="hint">PDF indirip WhatsApp ya da e-postayla paylaşabilirsiniz.</span>
   <?php if ($tip === 'talep' && !$cancelled): ?>
     <a class="<?= $state === 'YENİ' ? 'on' : '' ?>" href="?tip=talep&amp;id=<?= $id ?>">Yeni</a>
     <a class="<?= $state === 'DEĞİŞİKLİK' ? 'on' : '' ?>" href="?tip=talep&amp;id=<?= $id ?>&amp;durum=degisiklik">Değişiklik</a>
   <?php endif; ?>
-  <button onclick="window.close()">Kapat</button>
-  <button class="main" onclick="window.print()">Yazdır / PDF</button>
+  <button onclick="history.length > 1 ? history.back() : window.close()">Kapat</button>
+  <button onclick="window.print()">Yazdır</button>
+  <button class="main" data-pdf="<?= h(($tip === 'voucher' ? 'Voucher-' : ($tip === 'teklif' ? 'Teklif-' : 'Oda-talep-')) . preg_replace('/[^A-Za-z0-9-]/', '', (string)$code) . '.pdf') ?>">PDF indir / paylaş</button>
 </div>
 <?php if (!$guests && $tip !== 'teklif'): ?><div class="warn">Misafir listesi boş. Grubun "Misafirler ve belgeler" bölümünden isimleri ekleyebilirsiniz.</div><?php endif; ?>
 <?php if ($tip === 'voucher' && !$confirmed && !$cancelled): ?><div class="warn">Grup henüz konfirme değil; voucher "TASLAK" damgasıyla çıkar.</div><?php endif; ?>
@@ -260,5 +261,6 @@ $title = ($tip === 'voucher' ? 'Voucher ' : ($tip === 'teklif' ? 'Offer ' : 'Ote
   <p style="font-family:Arial,Helvetica,sans-serif;font-size:11.5px;margin-top:14px" class="muted">Lütfen konfirme numaranızı reservation@luxlocationstours.com adresine iletiniz.</p>
 <?php endif; ?>
 </div>
+<script src="assets/pdf.js?v=<?= @filemtime(__DIR__ . '/assets/pdf.js') ?>"></script>
 </body>
 </html>

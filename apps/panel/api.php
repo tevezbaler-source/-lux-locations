@@ -20,6 +20,7 @@ require __DIR__ . '/lib/operasyon.php';
 require __DIR__ . '/lib/portal.php';
 require __DIR__ . '/lib/otobus.php';
 require __DIR__ . '/lib/tekne.php';
+require __DIR__ . '/lib/fatura.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -65,6 +66,7 @@ try {
     }
     if ($a === 'login' && $method === 'POST') {
         $r = do_login((string)($in['username'] ?? ''), (string)($in['password'] ?? ''));
+        if ($r['ok'] && !empty($in['remember'])) remember_issue((int)$_SESSION['uid']);
         out($r, $r['ok'] ? 200 : 401);
     }
 
@@ -195,6 +197,28 @@ try {
                 $durum = in_array($_GET['durum'] ?? '', ['kesildi', 'kesilmedi'], true) ? $_GET['durum'] : '';
                 if ($a === 'fatura_csv') fatura_csv($from, $to, $durum);
                 out(fatura_liste($from, $to, $durum) + ['from' => $from, 'to' => $to]);
+            case 'cihazlar':
+                $uid = (int)($_GET['user'] ?? 0) ?: (int)$u['id'];
+                if ($uid !== (int)$u['id']) need('users');
+                out(['devices' => devices_list($uid)]);
+            case 'fatura_kayitlari':
+                $from = clean_date($_GET['from'] ?? '') ?: date('Y-m-01');
+                $to = clean_date($_GET['to'] ?? '') ?: date('Y-m-01', strtotime('+1 month'));
+                out(invoice_list($from, $to, (int)($_GET['acente'] ?? 0) ?: null) + ['from' => $from, 'to' => $to]);
+            case 'fatura_ayar':
+                out(invoice_settings());
+            case 'grup_faturalari':
+                out(['rows' => invoices_for_booking((int)($_GET['id'] ?? 0))]);
+            case 'rapor_liste':
+            case 'rapor_liste_csv':
+                if (!can('report') && !can('booking')) throw new ApiError('Bu işlem için yetkiniz yok.', 403);
+                $from = clean_date($_GET['from'] ?? '') ?: date('Y-m-d');
+                $to = clean_date($_GET['to'] ?? '') ?: date('Y-m-d', strtotime('+7 day'));
+                if ($to <= $from) throw new ApiError('Bitiş tarihi başlangıçtan sonra olmalı.');
+                $basis = in_array($_GET['esas'] ?? '', ['giris', 'kayit'], true) ? $_GET['esas'] : 'giris';
+                $ag = (int)($_GET['acente'] ?? 0) ?: null;
+                if ($a === 'rapor_liste_csv') rapor_liste_csv($from, $to, $basis, $ag);
+                out(rapor_liste($from, $to, $basis, $ag));
             case 'portal':
                 out(portal_ozet());
             case 'portal_grup':
@@ -333,6 +357,7 @@ try {
     switch ($a) {
         case 'logout':
             audit('user', (int)$u['id'], 'cikis', 'Panelden çıktı', null, null, db_main());
+            remember_forget();
             $_SESSION = []; session_regenerate_id(true);
             out(['ok' => true]);
         case 'mode':
@@ -458,6 +483,15 @@ try {
             out(boat_fatura_kontrol((int)($in['firm_id'] ?? 0), (array)($in['lines'] ?? [])));
         case 'fatura_isaretle':
             out(fatura_isaretle($in));
+        case 'fatura_olustur':
+            out(invoice_create($in));
+        case 'fatura_iptal':
+            out(invoice_cancel($in));
+        case 'fatura_ayar_kaydet':
+            out(invoice_settings_save($in));
+        case 'cihaz_kapat':
+            $uid = (int)($in['user'] ?? 0) ?: (int)$u['id'];
+            out(['ok' => true, 'n' => devices_revoke($uid, clean_int($in['id'] ?? null))]);
         case 'portal_talep':
             out(portal_talep($in));
         case 'portal_talep_guncelle':

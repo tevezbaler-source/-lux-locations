@@ -7,55 +7,69 @@ require __DIR__ . '/lib/auth.php';
 require __DIR__ . '/lib/calc.php';
 require __DIR__ . '/lib/data.php';
 require __DIR__ . '/lib/belge.php';
+require __DIR__ . '/lib/fatura.php';
 date_default_timezone_set('Europe/Istanbul');
 header('Content-Type: text/html; charset=utf-8');
 header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
-header("Content-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; script-src 'unsafe-inline'");
+header("Content-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; script-src 'self' 'unsafe-inline'");
 
 lx_session_start();
 $user = current_user();
 if (!$user) { header('Location: index.php'); exit; }
 if (!can('cari') && !can('booking')) { http_response_code(403); echo 'Bu belge için yetkiniz yok.'; exit; }
 
-$id = (int)($_GET['id'] ?? 0);
+$inv = null;
+if (!empty($_GET['fno'])) {
+    // Kesilmiş fatura: kalemler kesildiği andaki hâliyle
+    $inv = q_one('SELECT * FROM invoices WHERE id = ?', [(int)$_GET['fno']]);
+    if (!$inv) { http_response_code(404); echo '<p style="font-family:sans-serif">Fatura bulunamadı.</p>'; exit; }
+    $id = (int)$inv['booking_id'];
+} else $id = (int)($_GET['id'] ?? 0);
 try {
     extract(belge_data($id, ''));
 } catch (Throwable $e) {
-    http_response_code(404);
-    echo '<p style="font-family:sans-serif">Grup bulunamadı.</p>';
-    exit;
+    if (!$inv) { http_response_code(404); echo '<p style="font-family:sans-serif">Grup bulunamadı.</p>'; exit; }
 }
-$ag = $b['agency_id'] ? q_one('SELECT name, country, contact, invoice_info FROM agencies WHERE id = ?', [$b['agency_id']]) : null;
-$cur = $calc['sell_cur'];
-$ROOM_EN = ['SNGL' => 'Single', 'DBL' => 'Double', 'TWIN' => 'Twin', 'TRPL' => 'Triple', 'QUAD' => 'Quad'];
-$BOARD_EN = ['BB' => 'Bed & Breakfast', 'HB' => 'Half Board', 'FB' => 'Full Board', 'RO' => 'Room Only', 'AI' => 'All Inclusive'];
-$period = d($b['check_in']) . ' – ' . d($b['check_out']);
-$items = [];
-foreach ($calc['lines'] as $l) {
-    if (!(int)$l['qty']) continue;
-    $items[] = ['desc' => "Accommodation / Konaklama · {$hotel['name']} · " . ($ROOM_EN[$l['room_type']] ?? $l['room_type']) . ' room · ' . ($BOARD_EN[$b['board']] ?? $b['board']) . " · $period",
-        'qty' => (int)$l['qty'] . ' × ' . $nights . ' nt', 'unit' => $l['sell_night'], 'total' => $l['sell_total'], 'cur' => $cur];
-}
-if ($calc['free_out'] > 0) $items[] = ['desc' => 'Free rooms / Ücretsiz oda (' . $calc['free_out_rooms'] . ')', 'qty' => '', 'unit' => null, 'total' => -$calc['free_out'], 'cur' => $cur];
-foreach (($b['services'] ?? []) as $s) {
-    $sell = num($s['sell'] ?? null);
-    if (!$sell) continue;
-    $items[] = ['desc' => trim(($s['kind'] ?? 'Hizmet') . ($s['description'] ? ' · ' . $s['description'] : '')), 'qty' => '', 'unit' => null, 'total' => $sell, 'cur' => $s['currency']];
-}
-$totals = [];
-foreach ($items as $it) $totals[$it['cur']] = ($totals[$it['cur']] ?? 0) + $it['total'];
-$rate = ['EUR' => $calc['eur_try'], 'USD' => $calc['usd_try'], 'TRY' => 1];
-$tryTotal = 0; $tryOk = true;
-foreach ($totals as $c => $v) { if (empty($rate[$c])) $tryOk = false; else $tryTotal += $v * $rate[$c]; }
+$co ??= ['name' => 'LUX LOCATIONS', 'address' => '', 'phone' => '', 'email' => '', 'logo' => 'assets/logo.jpg'];
 $money = fn($v) => number_format((float)$v, 2, ',', '.');
-$noAgency = !$ag; $noInfo = $ag && !trim((string)$ag['invoice_info']);
+$set = invoice_settings();
+if ($inv) {
+    $items = json_decode((string)$inv['items'], true) ?: [];
+    $totals = json_decode((string)$inv['totals'], true) ?: [];
+    $info = json_decode((string)$inv['info'], true) ?: [];
+    $tryTotal = $inv['try_total']; $tryOk = $tryTotal !== null;
+    $rateE = $inv['eur_try']; $rateU = $inv['usd_try'];
+    $billTo = (string)$inv['bill_to'];
+    $resv = ($info['hotel'] ?? '') . "\n" . ($info['period'] ?? '') . ' · ' . ($info['nights'] ?? '') . ' nights · ' . ($info['rooms'] ?? '') . ' rooms' . (!empty($info['pax']) ? ' · ' . $info['pax'] . ' pax' : '') . (!empty($info['hotel_conf']) ? "\nHotel conf.: " . $info['hotel_conf'] : '') . (!empty($info['code']) ? "\nVoucher: " . $info['code'] : '');
+    $docNo = $inv['inv_no']; $docDate = date('d.m.Y', strtotime($inv['inv_date']));
+    $cancelledInv = $inv['status'] === 'iptal';
+    $noAgency = false; $noInfo = false;
+    $ag = $inv['agency_id'] ? q_one('SELECT name, invoice_info FROM agencies WHERE id = ?', [$inv['agency_id']]) : null;
+    $noInfo = $ag && !trim((string)$ag['invoice_info']) && trim($billTo) === trim((string)$ag['name']);
+} else {
+    $ag = $b['agency_id'] ? q_one('SELECT name, country, contact, invoice_info FROM agencies WHERE id = ?', [$b['agency_id']]) : null;
+    $it = invoice_items($b, $calc, $hotel, $nights);
+    $items = $it['items']; $totals = $it['totals']; $tryTotal = $it['try_total']; $tryOk = $tryTotal !== null;
+    $rateE = $calc['eur_try']; $rateU = $calc['usd_try'];
+    $billTo = trim((string)($ag['invoice_info'] ?? '')) ?: (($ag['name'] ?? '—') . (!empty($ag['country']) ? "\n" . $ag['country'] : ''));
+    $resv = $hotel['name'] . "\n" . $it['period'] . ' · ' . $nights . ' nights · ' . $totalRooms . ' rooms' . ($pax ? "\n" . $customer . ' · ' . $pax . ' pax' : '') . ($b['hotel_conf_code'] ? "\nHotel conf.: " . $b['hotel_conf_code'] : '');
+    $docNo = $code; $docDate = date('d.m.Y', $now);
+    $cancelledInv = false;
+    $noAgency = !$ag; $noInfo = $ag && !trim((string)$ag['invoice_info']);
+}
+$cur = $inv ? $inv['currency'] : $calc['sell_cur'];
+$coName = $set['co_title'] ?: ($co['name'] ?? 'LUX LOCATIONS');
+$coAddr = $set['co_address'] ?: ($co['address'] ?? '');
+$coPhone = $set['co_phone'] ?: ($co['phone'] ?? '');
+$coMail = $set['co_email'] ?: ($co['email'] ?? '');
+$pdfName = ($inv ? 'Fatura-' : 'Proforma-') . preg_replace('/[^A-Za-z0-9-]/', '', (string)$docNo) . '.pdf';
 ?><!doctype html>
 <html lang="tr">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Fatura taslağı <?= h($code) ?></title>
+<title><?= $inv ? 'Fatura ' . h($docNo) : 'Fatura taslağı ' . h($docNo) ?></title>
 <style>
   @page { size: A4; margin: 14mm 12mm; }
   * { box-sizing: border-box; }
@@ -88,28 +102,31 @@ $noAgency = !$ag; $noInfo = $ag && !trim((string)$ag['invoice_info']);
 </head>
 <body>
 <div class="bar">
-  <span class="hint">PDF için: Yazdır → Hedef: "PDF olarak kaydet"</span>
-  <button onclick="window.close()">Kapat</button>
-  <button class="main" onclick="window.print()">Yazdır / PDF</button>
+  <span class="hint">PDF indirip WhatsApp ya da e-postayla paylaşabilirsiniz.</span>
+  <button onclick="history.length > 1 ? history.back() : window.close()">Kapat</button>
+  <button onclick="window.print()">Yazdır</button>
+  <button class="main" data-pdf="<?= h($pdfName) ?>">PDF indir / paylaş</button>
 </div>
 <?php if ($noAgency): ?><div class="warn">Grupta acente seçili değil.</div><?php endif; ?>
 <?php if ($noInfo): ?><div class="warn">Acentenin fatura bilgileri (unvan, adres, vergi no) girilmemiş. Acenteler → <?= h($ag['name']) ?> → Düzenle → "Fatura bilgileri".</div><?php endif; ?>
-<?php if (!$confirmed && !$cancelled): ?><div class="warn">Grup henüz konfirme değil; bu taslak bilgi amaçlıdır.</div><?php endif; ?>
-<?php if ($calc['has_error']): ?><div class="warn">Grubun fiyatlarında eksik var; tutarlar eksik olabilir.</div><?php endif; ?>
+<?php if (!$inv && !$confirmed && !$cancelled): ?><div class="warn">Grup henüz konfirme değil; bu taslak bilgi amaçlıdır.</div><?php endif; ?>
+<?php if (!$inv && $calc['has_error']): ?><div class="warn">Grubun fiyatlarında eksik var; tutarlar eksik olabilir.</div><?php endif; ?>
+<?php if ($inv && !$set['co_tax_no']): ?><div class="warn">Şirketin vergi bilgileri girilmemiş: Faturalar → Fatura ayarları.</div><?php endif; ?>
 
 <div class="sheet">
-  <div class="stamp"><?= $cancelled ? 'İPTAL / CANCELLED' : 'PROFORMA' ?></div>
+  <?php if ($cancelledInv || (!$inv && $cancelled)): ?><div class="stamp">İPTAL / CANCELLED</div><?php elseif (!$inv): ?><div class="stamp">PROFORMA</div><?php endif; ?>
   <div class="head">
     <div>
       <?php if ($co['logo']): ?><img class="logo" src="<?= h($co['logo']) ?>" alt="LUX"><?php endif; ?>
     </div>
-    <div class="co"><b><?= h($co['name']) ?></b><br><?= h($co['address']) ?><br><?= h($co['phone']) ?><br><?= h($co['email']) ?></div>
+    <div class="co"><b><?= h($coName) ?></b><br><?= nl2br(h($coAddr)) ?><br><?= h($coPhone) ?><br><?= h($coMail) ?>
+      <?php if ($set['co_tax_office'] || $set['co_tax_no']): ?><br>Vergi dairesi / Tax office: <?= h($set['co_tax_office']) ?> · VKN / Tax no: <?= h($set['co_tax_no']) ?><?php endif; ?></div>
   </div>
-  <div style="margin-top:16px"><h1>PROFORMA INVOICE · FATURA TASLAĞI</h1>
-    <span class="muted">No: <b><?= h($code) ?></b> · Date / Tarih: <?= date('d.m.Y', $now) ?> · Currency / Para birimi: <?= h(implode(', ', array_keys($totals)) ?: $cur) ?></span></div>
+  <div style="margin-top:16px"><h1><?= $inv ? 'INVOICE · FATURA' : 'PROFORMA INVOICE · FATURA TASLAĞI' ?></h1>
+    <span class="muted"><?= $inv ? 'Invoice No / Fatura No' : 'No' ?>: <b><?= h($docNo) ?></b> · Date / Tarih: <?= h($docDate) ?> · Currency / Para birimi: <?= h(implode(', ', array_keys($totals)) ?: $cur) ?></span></div>
   <div class="boxes">
-    <div class="box"><b class="t">BILL TO / ALICI</b><?= h($ag['invoice_info'] ?? '' ?: ($ag['name'] ?? '—')) ?><?= !empty($ag['country']) && empty($ag['invoice_info']) ? "\n" . h($ag['country']) : '' ?></div>
-    <div class="box"><b class="t">RESERVATION / REZERVASYON</b><?= h($hotel['name']) . "\n" . h($period) . ' · ' . $nights . ' nights · ' . $totalRooms . ' rooms' . ($pax ? "\n" . h($customer) . ' · ' . $pax . ' pax' : '') . ($b['hotel_conf_code'] ? "\nHotel conf.: " . h($b['hotel_conf_code']) : '') ?></div>
+    <div class="box"><b class="t">BILL TO / ALICI</b><?= h($billTo) ?></div>
+    <div class="box"><b class="t">RESERVATION / REZERVASYON</b><?= h($resv) ?></div>
   </div>
   <table>
     <tr><th>Description / Açıklama</th><th class="r">Qty / Miktar</th><th class="r">Unit / Birim</th><th class="r">Amount / Tutar</th></tr>
@@ -123,13 +140,22 @@ $noAgency = !$ag; $noInfo = $ag && !trim((string)$ag['invoice_info']);
       <tr><td class="r" style="width:75%">Total / Toplam (<?= h($c) ?>)</td><td class="r big"><?= $money($v) ?> <?= h($c) ?></td></tr>
     <?php endforeach; ?>
     <?php if ($totals && $tryOk && array_keys($totals) !== ['TRY']): ?>
-      <tr><td class="r muted">TL karşılığı (kur: <?= $calc['eur_try'] ? '1 € = ' . $money($calc['eur_try']) : '' ?><?= $calc['usd_try'] ? ', 1 $ = ' . $money($calc['usd_try']) : '' ?>)</td><td class="r"><?= $money($tryTotal) ?> TL</td></tr>
+      <tr><td class="r muted">TL karşılığı (kur: <?= $rateE ? '1 € = ' . $money($rateE) : '' ?><?= $rateU ? ', 1 $ = ' . $money($rateU) : '' ?>)</td><td class="r"><?= $money($tryTotal) ?> TL</td></tr>
     <?php endif; ?>
   </table>
+  <?php if ($set['co_iban']): ?><div style="margin-top:16px;font-size:12px"><b>Bank / Banka:</b> <?= nl2br(h($set['co_iban'])) ?></div><?php endif; ?>
+  <?php if ($inv && $inv['note']): ?><div style="margin-top:10px;font-size:12px">Note / Not: <?= h($inv['note']) ?></div><?php endif; ?>
+  <?php if ($cancelledInv): ?><div style="margin-top:10px;font-size:12px;color:#c0392b">İptal nedeni: <?= h($inv['cancel_reason']) ?></div><?php endif; ?>
   <div class="foot">
-    Bu belge fatura taslağıdır (proforma); resmi fatura e-fatura / e-arşiv olarak ayrıca düzenlenir. KDV ve istisna durumu muhasebe tarafından belirlenir.<br>
-    This is a proforma invoice, not a tax invoice. The official invoice will be issued electronically.
+    <?php if ($inv): ?>
+      <?= $set['inv_note'] ? nl2br(h($set['inv_note'])) . '<br>' : '' ?>
+      Payment due as per agreement. Thank you for your business. / Ödeme anlaşma koşullarına göredir.
+    <?php else: ?>
+      Bu belge fatura taslağıdır (proforma); resmi fatura e-fatura / e-arşiv olarak ayrıca düzenlenir. KDV ve istisna durumu muhasebe tarafından belirlenir.<br>
+      This is a proforma invoice, not a tax invoice. The official invoice will be issued electronically.
+    <?php endif; ?>
   </div>
 </div>
+<script src="assets/pdf.js?v=<?= @filemtime(__DIR__ . '/assets/pdf.js') ?>"></script>
 </body>
 </html>
