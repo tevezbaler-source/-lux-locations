@@ -17,14 +17,25 @@ function voucher_isaretle(array $in): array {
     return ['ok' => true];
 }
 
-function bekleyenler(int $gun = 14): array {
+/** Bölüm => gereken yetki (biri yeterli). Her bölüm kendi sayfasında görünür; menü rozetleri de buradan sayılır. */
+const BEK_PERMS = ['konfirme' => 'booking', 'otel_konf' => 'booking', 'rooming' => 'booking', 'voucher' => 'booking',
+    'otobus' => 'bus', 'tekne' => 'boat', 'talep' => 'talep', 'tahsilat' => 'cari', 'otel_odeme' => 'cari', 'edm' => 'cari'];
+
+function bek_can(string $k): bool {
+    foreach (explode('|', BEK_PERMS[$k] ?? 'x') as $p) if (can($p)) return true;
+    return false;
+}
+
+/** $only: istenen bölümler (boşsa yetkili olunan hepsi). Yetkisiz bölüm hiç hesaplanmaz. */
+function bekleyenler(int $gun = 14, array $only = []): array {
     $gun = max(3, min(60, $gun));
     $today = date('Y-m-d');
     $until = date_add_days($today, $gun);
-    $cari = can('cari');
     $S = [];
     $err = [];
-    $run = function (string $k, callable $f) use (&$S, &$err) {
+    $want = array_values(array_filter(array_keys(BEK_PERMS), fn($k) => bek_can($k) && (!$only || in_array($k, $only, true))));
+    $run = function (string $k, callable $f) use (&$S, &$err, $want) {
+        if (!in_array($k, $want, true)) return;
         try { $S[$k] = $f(); } catch (Throwable $e) { error_log("bekleyenler $k: " . $e->getMessage()); $err[] = $k; $S[$k] = null; }
     };
     $bk = fn(string $where, array $p = []) => q_all("SELECT b.id, b.code, b.status, b.check_in, b.check_out, b.option_until, b.hotel_conf_code, b.invoice_no, b.agency_id,
@@ -83,7 +94,7 @@ function bekleyenler(int $gun = 14): array {
             'kind' => $j['kind'], 'who' => $j['who'], 'firm' => $j['firm'], 'boat' => $j['boat'], 'people' => $j['people'], 'eksik' => $j['eksik']], $out);
     });
     // 7) Cevapsız talepler: siteden gelmiş, 24 saattir "Yeni" duruyor ve cevap e-postası gitmemiş
-    if (can('talep')) $run('talep', function () {
+    $run('talep', function () {
         $db = talep_db();
         if (!$db) return [];
         $st = $db->prepare("SELECT id, created_at, category, name, email, phone, travel_date, status FROM requests WHERE status = 'new' AND created_at < ? ORDER BY created_at LIMIT 100");
@@ -98,7 +109,7 @@ function bekleyenler(int $gun = 14): array {
         }
         return $out;
     });
-    if ($cari) {
+    {
         // 8) Tahsilat bekleyenler: acentenin vadesi gelmiş (girişi geçmiş) satışlarından ödenmeyen kısım; ödemeler en eski satıştan düşülür
         $run('tahsilat', function () use ($today) {
             $out = [];
@@ -155,5 +166,5 @@ function bekleyenler(int $gun = 14): array {
     }
     $counts = [];
     foreach ($S as $k => $v) $counts[$k] = is_array($v) ? count($v) : null;
-    return ['sections' => $S, 'counts' => $counts, 'errors' => $err, 'gun' => $gun, 'today' => $today, 'until' => $until, 'cari' => $cari, 'talep' => can('talep')];
+    return ['sections' => $S, 'counts' => $counts, 'errors' => $err, 'gun' => $gun, 'today' => $today, 'until' => $until, 'keys' => $want];
 }

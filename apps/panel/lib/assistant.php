@@ -174,7 +174,7 @@ Görevin: kullanıcının istediğini panelin araçlarıyla yapmak ve soruların
 - Tekneler: "cumartesi akşamı hangi tekne boş", "yarınki tekne turları" gibi sorularda tekne_musait ve tekne_isleri kullan. Tekne atamak için önce tekne_isleri ile işin key'ini bul, sonra tekne_ata (onay kartıyla). Tekne firmasına fiş için tekne_fis_gonder (onay kartıyla).
 TXT;
     $ctx = "Bugün: " . date('Y-m-d') . ' (' . ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'][(int)date('w')] . ").\n"
-        . "Kullanıcı: {$u['name']} (" . ROLES[$u['role']] . '). Yetkileri: ' . implode(', ', PERMS[$u['role']] ?? []) . ".\n"
+        . "Kullanıcı: {$u['name']} (" . ROLES[$u['role']] . '). Yetkileri: ' . implode(', ', user_perms($u)) . ".\n"
         . (!empty($_SESSION['egitim']) ? "ŞU AN EĞİTİM BÖLÜMÜNDESİN: veriler örnektir, gerçek değildir.\n" : '')
         . 'Oteller: ' . (implode('; ', $hotels) ?: 'henüz yok') . "\n"
         . 'Acenteler: ' . (implode('; ', $agencies) ?: 'henüz yok') . "\n"
