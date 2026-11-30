@@ -174,6 +174,20 @@ window.LX_GUIDE = {
         <p>Eğitim bölümünde iki örnek firma ve üç örnek tekne vardır; "Mavi Rüya" teknesinde bilerek bir çakışma ve bir kapasite aşımı bırakıldı.</p>`
     },
     {
+      title: 'Canlı arama ve siteden gelen online rezervasyon',
+      html: `
+        <p><b>Rezervasyonlar → 🔎 Canlı arama</b> otellerin <b>güncel</b> müsaitliğini ve alış fiyatını gösterir: kendi sözleşme fiyatımız ve kontenjanımız ile API'yle bağlandığımız kanal yöneticileri (RateHawk, HotelRunner, Elektraweb) birlikte aranır.</p>
+        <ul>
+          <li><b>Aramak:</b> tarihleri ve oda başına yetişkin/çocuk sayısını seçin. Otel yazmazsanız bütün bağlı ve sözleşmeli oteller aranır. Otel sayfasındaki <b>🔎 Canlı fiyat</b> düğmesi o otel için doğrudan arar.</li>
+          <li><b>Tabloyu okumak:</b> "Gecelik alış" otelin bize fiyatı, altındaki "satış ≈" önerilen acente fiyatıdır. <b>Müsait</b> sütunu kalan oda sayısıdır; "Sorulacak" kontenjan girilmemiş demektir, otelden teyit almadan konfirme etmeyin. <b>İadesiz</b> fiyat iptal edilirse ücretin tamamı kesilir.</li>
+          <li><b>Seç → grup aç:</b> acenteyi, durumu ve satış fiyatını yazın, misafir adlarını her satıra bir oda olacak şekilde girin. Kaydederken fiyat yeniden sorulur; değiştiyse panel sorar. Bağlı otelde rezervasyon <b>otelin sistemine de gider</b>: grup önce Opsiyon açılır, otel onaylayınca seçtiğiniz duruma geçer ve otel konfirmasyon numarası kendiliğinden yazılır.</li>
+          <li><b>Gidemeyen rezervasyon:</b> grup sayfasının üstündeki "🔌 Otelin sistemi" kutusunda ve Bekleyenler'de görünür. "Tekrar gönder" ya da "Durumu sor" deyin; olmazsa otelle telefonda görüşün.</li>
+          <li><b>İptal:</b> bağlı otelin grubunu iptal ederken "Otelin sisteminde de iptal et" işaretli gelir. Ücretsiz iptal tarihini kontrol edin.</li>
+          <li><b>🌐 Siteden gelenler:</b> müşteri sitede fiyat görüp rezervasyon bıraktı, <b>ödeme alınmadı</b>. <b>Gruba çevir</b> güncel fiyatı sorar; müşterinin seçtiği oda işaretlidir. Grup "Web sitesi (online)" acentesine açılır. Sonra müşteriye onay ve ödeme e-postasını siz yazın. Uygun değilse <b>Reddet</b> ve nedenini not edin.</li>
+        </ul>
+        <p>Eğitim bölümünde dış bağlantı yapılmaz; <b>Deneme</b> kaynağı her otel için örnek oda ve fiyat üretir. Rahatça arayıp grup açabilirsiniz.</p>`
+    },
+    {
       title: 'Altın kurallar',
       html: `
         <ol>

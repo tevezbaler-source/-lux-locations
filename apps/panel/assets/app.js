@@ -226,7 +226,7 @@
 
   const NAV = [
     ['', 'Rezervasyonlar', null], ['kontenjan', 'Kontenjan', null], ['operasyon', 'Operasyon', 'booking|bus|boat'], ['otobus', 'Otobüs firmaları', 'bus|booking|cari'], ['tekneler', 'Tekneler', 'boat|booking|cari'], ['talepler', 'Talepler', 'talep'], ['acenteler', 'Acenteler', null], ['kurlar', 'Kurlar', null], ['raporlar', 'Raporlar', 'report|booking'], ['odemeler', 'Otel ödemeleri', 'cari'], ['faturalar', 'Faturalar', 'cari'], ['notlar', 'Notlar', null],
-    ['otel-yonetimi', 'Otel listesi', 'hotel'], ['kullanicilar', 'Kullanıcılar', 'users'], ['kayit', 'İşlem kaydı', 'audit'], ['egitim', 'Eğitim', null],
+    ['baglantilar', 'Otel bağlantıları', 'baglanti|hotel'], ['otel-yonetimi', 'Otel listesi', 'hotel'], ['kullanicilar', 'Kullanıcılar', 'users'], ['kayit', 'İşlem kaydı', 'audit'], ['egitim', 'Eğitim', null],
   ];
 
   // Açık/koyu tema: seçim bu tarayıcıda hatırlanır
@@ -307,7 +307,7 @@
   function shell() {
     document.body.classList.toggle('egitim', S.egitim);
     const cur = parseHash().parts[0] || '';
-    const navCur = cur === 'otel' || cur === 'grup' || cur === 'transferler' || cur === 'bekleyenler' ? '' : cur === 'acente' ? 'acenteler' : cur === 'odeme' || cur === 'otel-cari' ? 'odemeler' : cur === 'otobus-cari' ? 'otobus' : cur === 'tekne-cari' || cur === 'tekne-rez' ? 'tekneler' : cur;
+    const navCur = cur === 'otel' || cur === 'grup' || cur === 'transferler' || cur === 'bekleyenler' || cur === 'canli' ? '' : cur === 'acente' ? 'acenteler' : cur === 'odeme' || cur === 'otel-cari' ? 'odemeler' : cur === 'otobus-cari' ? 'otobus' : cur === 'tekne-cari' || cur === 'tekne-rez' ? 'tekneler' : cur;
     $app.innerHTML = `
       <header class="top">
         <a class="brand" href="#/">Lux Locations · Otel Paneli</a>
@@ -394,6 +394,8 @@
         case 'operasyon': await viewOperasyon(main, params); return pendingBox(main, ['otobus', 'tekne']);
         case 'transferler': return await viewTransfers(main, params);
         case 'bekleyenler': return await viewPending(main, params);
+        case 'canli': await viewLive(main, params); return params.sekme === 'site' ? null : pendingBox(main, ['online', 'baglanti']);
+        case 'baglantilar': return await viewLinks(main, params);
         case 'otobus': return parts[1] ? await viewBusFirm(main, +parts[1], params) : await viewBusFirms(main, params);
         case 'tekneler': return parts[1] ? await viewBoatFirm(main, +parts[1], params) : await viewBoatFirms(main, params);
         case 'tekne-rez': return parts[1] ? await viewBoatBooking(main, parts[1], params) : await viewBoatBookings(main, params);
@@ -494,7 +496,7 @@
   /* Rezervasyonlar sayfası sekmeleri: Otel (otel kartları) ve Transfer (grupların transferleri) */
   function resTabs(cur, from, to) {
     const q = from && to ? `?from=${from}&to=${to}` : '';
-    return `<div class="quick rtabs" style="margin:2px 0 12px"><a class="btn ${cur === 'otel' ? 'primary' : ''}" href="#/${q}">🏨 Otel</a><a class="btn ${cur === 'transfer' ? 'primary' : ''}" href="#/transferler${q}">🚐 Transfer</a><a class="btn ${cur === 'bekleyen' ? 'primary' : ''}" href="#/bekleyenler">⏳ Bekleyenler</a></div>`;
+    return `<div class="quick rtabs" style="margin:2px 0 12px"><a class="btn ${cur === 'otel' ? 'primary' : ''}" href="#/${q}">🏨 Otel</a><a class="btn ${cur === 'transfer' ? 'primary' : ''}" href="#/transferler${q}">🚐 Transfer</a><a class="btn ${cur === 'bekleyen' ? 'primary' : ''}" href="#/bekleyenler">⏳ Bekleyenler</a>${can('booking') ? `<a class="btn ${cur === 'canli' ? 'primary' : ''}" href="#/canli">🔎 Canlı arama</a>` : ''}</div>`;
   }
 
   async function viewTransfers(main, p) {
@@ -569,6 +571,11 @@
         <div>${esc(j.kind)}${j.description ? ' · ' + esc(j.description) : ''}</div><div class="small muted">${esc(who || '')}</div>
         <div class="row" style="gap:4px;margin-top:4px"><span class="flag err">${esc(j.eksik)}</span></div></a>`;
     return {
+      online: ['🌐 Siteden gelen online rezervasyon', 'Müşteri sitede fiyat görüp rezervasyon bıraktı (ödeme alınmadı). Gruba çevirin ya da müşteriyle görüşüp reddedin.',
+        (r) => r.map((x) => `<a class="rcard" href="#/canli?sekme=site"><div class="row" style="gap:6px"><b>${esc(x.code)}</b><span class="small">${esc(x.name)}</span><span class="spacer"></span><span class="small muted">${dd(x.check_in)} – ${dd(x.check_out)}</span></div>
+          <div>${esc(x.hotel || '')} · <span class="muted">${x.rooms} × ${esc(x.room_name || x.room_type || '')} ${esc(x.board || '')}</span></div><div class="small">${money(x.total, x.currency)} · geldi ${trDT(x.created_at)}</div></a>`).join('')],
+      baglanti: ['🔌 Otelin sistemine gidemeyen', 'Canlı bağlantıyla açılan ama otelin sistemine gönderilemeyen, onayı beklenen ya da iptali gitmeyen gruplar. Grubu açıp "Tekrar dene" / "Durumu sor" deyin ya da otelle telefonda görüşün.',
+        (r) => r.map((x) => grp({ ...x, id: x.booking_id }, `<span class="flag ${x.state === 'bekliyor' || x.state === 'gonderiliyor' ? 'warn' : 'err'}">${esc(({ hata: 'Gönderilemedi', iptal_hata: 'İptal gitmedi', bekliyor: 'Otel onayı bekleniyor', gonderiliyor: 'Gönderim yarım kaldı' })[x.state] || x.state)}</span> ${esc(x.provider)}${x.error ? ' · ' + esc(x.error.slice(0, 120)) : ''}`)).join('')],
       konfirme: ['⏳ Acente konfirmesi bekleyen', 'Teklif ya da opsiyondaki gruplar, opsiyon tarihine göre. Acenteden cevap alın; opsiyon geçtiyse oteli de arayın.',
         (r) => r.map((x) => grp(x, x.option_until ? `Opsiyon ${trDate(x.option_until)} · ${left(x.option_until)}` : '<span class="muted">Opsiyon tarihi yok</span> · giriş ' + left(x.check_in))).join('')],
       otel_konf: ['🏨 Otel konfirme numarası gelmeyen', 'Konfirme gruplar; otelden konfirme numarası yazılmamış.',
@@ -623,7 +630,7 @@
   /* Rezervasyonlar → Bekleyenler: rezervasyon işleri (diğerleri kendi sayfalarında) */
   async function viewPending(main, p) {
     const gun = +(p.gun || 14);
-    const KEYS = ['konfirme', 'otel_konf', 'rooming', 'voucher'];
+    const KEYS = ['online', 'baglanti', 'konfirme', 'otel_konf', 'rooming', 'voucher'];
     main.innerHTML = resTabs('bekleyen') + '<div class="muted">Bekleyenler hazırlanıyor…</div>';
     const d = await api('bekleyenler', { gun, only: KEYS.join(',') });
     const D = pendingDefs(d), X = d.sections, C = d.counts;
@@ -645,7 +652,7 @@
   }
 
   /* Menü rozetleri: kişinin yetkili olduğu bekleyen işlerin sayısı (1 dakikada bir yenilenir) */
-  const BADGE_MAP = { '': ['konfirme', 'otel_konf', 'rooming', 'voucher'], operasyon: ['otobus', 'tekne'], talepler: ['talep'], acenteler: ['tahsilat'], odemeler: ['otel_odeme'], faturalar: ['edm'] };
+  const BADGE_MAP = { '': ['online', 'baglanti', 'konfirme', 'otel_konf', 'rooming', 'voucher'], operasyon: ['otobus', 'tekne'], talepler: ['talep'], acenteler: ['tahsilat'], odemeler: ['otel_odeme'], faturalar: ['edm'] };
   async function updateBadges(force) {
     if (!S.user || S.user.role === 'acente') return;
     try {
@@ -687,6 +694,533 @@
     </div>`;
   }
 
+  /* ================= CANLI ARAMA, SİTEDEN GELENLER, OTEL BAĞLANTILARI ================= */
+  const LIVE = { form: null, sel: [], res: null };
+  const BOARD_TR = { RO: 'Yalnız oda', BB: 'Oda kahvaltı', HB: 'Yarım pansiyon', FB: 'Tam pansiyon', AI: 'Her şey dahil' };
+  const boardTxt = (b) => b ? `${esc(b)} <span class="small muted">${esc(BOARD_TR[b] || '')}</span>` : '—';
+  const roomLabel = (r) => `${r.adults} yetişkin${r.children && r.children.length ? ` + ${r.children.length} çocuk (${r.children.join(', ')} yaş)` : ''}${r.qty > 1 ? ` × ${r.qty} oda` : ''}`;
+  const roundUp2 = (v) => Math.ceil(v * 100 - 1e-6) / 100;
+  const fcu = (s) => !s ? '' : s.length > 10 ? trDT(s.replace('T', ' ')) : trDate(s);
+  const extFlag = (s, name) => `<span class="flag ${{ onayli: 'ok', iptal: 'info', hata: 'err', iptal_hata: 'err' }[s] || 'warn'}">${esc(name || s)}</span>`;
+
+  // Hata olunca kapanmayan form penceresi. submit(vals, bg): sonucu döner; false → açık kalır; hata → pencerede gösterilir.
+  function formModal(title, html, submit, { ok = 'Kaydet', danger = false, onOpen } = {}) {
+    let result = null;
+    return modal(title, html, {
+      ok, danger, onOpen: (bg) => {
+        const btn = qs('[data-x="1"]', bg), err = qs('.err-msg', bg);
+        btn.addEventListener('click', async (e) => {
+          if (btn.dataset.done) return;
+          e.stopPropagation();
+          if (btn.disabled) return;
+          const vals = {};
+          qsa('[name]', bg).forEach((el) => { vals[el.name] = el.type === 'checkbox' ? el.checked : el.value; });
+          btn.disabled = true; err.textContent = '';
+          try {
+            const r = await submit(vals, bg);
+            if (r === false) return;
+            result = r === undefined ? true : r;
+            btn.dataset.done = '1'; btn.disabled = false; btn.click();
+          } catch (ex) { err.textContent = ex.message; } finally { btn.disabled = false; }
+        }, true);
+        if (onOpen) onOpen(bg);
+      },
+    }).then((v) => (v === null ? null : result));
+  }
+
+  async function viewLive(main, p) {
+    if (!can('booking')) { main.innerHTML = '<div class="empty">Bu sayfa için rezervasyon yetkisi gerekir.</div>'; return; }
+    main.innerHTML = resTabs('canli') + '<div class="muted">Yükleniyor…</div>';
+    const hz = await api('canli_hazirlik');
+    const sub = `<div class="quick" style="margin:0 0 12px"><a class="btn ${p.sekme !== 'site' ? 'primary' : ''}" href="#/canli">🔎 Arama</a>
+      <a class="btn ${p.sekme === 'site' ? 'primary' : ''}" href="#/canli?sekme=site">🌐 Siteden gelenler${hz.site_yeni ? ` <span class="flag err">${hz.site_yeni} yeni</span>` : ''}</a>
+      ${can('baglanti') || can('hotel') ? '<a class="btn" href="#/baglantilar">⚙ Otel bağlantıları</a>' : ''}</div>`;
+    if (p.sekme === 'site') return viewSiteBookings(main, p, hz, sub);
+
+    if (p.otel) LIVE.sel = [+p.otel];
+    const F = LIVE.form || { check_in: addDays(today(), 7), check_out: addDays(today(), 10), rooms: [{ adults: 2, children: [], qty: 1 }] };
+    if (F.check_in < today()) { F.check_in = addDays(today(), 7); F.check_out = addDays(F.check_in, 3); }
+    LIVE.form = F;
+    const hotelOf = (id) => hz.oteller.find((h) => +h.id === +id);
+    const src = hz.kaynaklar.filter((k) => k.key !== 'deneme' || k.on);
+    main.innerHTML = resTabs('canli') + sub + `<h1>Canlı arama</h1>
+      <div class="small muted">Otellerin güncel müsaitliği ve alış fiyatı: sözleşme + kontenjanınız ve bağlı kanal yöneticileri (RateHawk, HotelRunner, Elektraweb) birlikte aranır. Seçtiğiniz fiyatla tek tıkla grup açılır; bağlı otelde rezervasyon otelin sistemine de gider.</div>
+      ${hz.egitim ? '<div class="banner">Eğitim bölümündesiniz: dış bağlantı yapılmaz, <b>Deneme</b> kaynağı örnek fiyat üretir. Rahatça deneyin.</div>' : ''}
+      <div class="flags" style="margin:8px 0 12px">${src.map((k) => `<span class="flag ${k.on ? 'ok' : 'info'}" title="${k.on ? 'Açık' : 'Kapalı ya da API bilgisi yok'}">${k.on ? '●' : '○'} ${esc(k.name)}${k.links ? ' · ' + k.links + ' otel' : ''}</span>`).join('')}</div>
+      <form class="panel" id="lvForm">
+        <div class="grid-form">
+          <label class="f">Giriş<input type="date" name="check_in" value="${F.check_in}" min="${today()}" required></label>
+          <label class="f">Çıkış<input type="date" name="check_out" value="${F.check_out}" required></label>
+          <label class="f" style="grid-column:span 2">Oteller<input type="text" id="lvHotel" placeholder="Otel adını yazın… (boşsa bütün bağlı ve sözleşmeli oteller)"></label>
+        </div>
+        <div class="flags" id="lvSel" style="margin:6px 0"></div>
+        <div id="lvRooms" style="margin-top:6px"></div>
+        <div class="actions" style="margin-top:10px"><button type="button" id="lvAddRoom">+ Başka oda tipi</button><span class="spacer"></span><span class="small muted" id="lvNights"></span><button class="primary" type="submit">🔎 Ara</button></div>
+      </form>
+      <div id="lvRes">${LIVE.res ? '' : '<div class="empty">Tarih ve kişi sayısını seçip arayın.</div>'}</div>`;
+    const form = qs('#lvForm', main);
+    const nightsTxt = () => { const n = nightsBetween(form.check_in.value, form.check_out.value); qs('#lvNights', main).textContent = n > 0 ? n + ' gece' : ''; };
+    form.check_in.addEventListener('change', () => { if (form.check_out.value <= form.check_in.value) form.check_out.value = addDays(form.check_in.value, 3); nightsTxt(); });
+    form.check_out.addEventListener('change', nightsTxt);
+    nightsTxt();
+    const drawSel = () => {
+      qs('#lvSel', main).innerHTML = LIVE.sel.map((id) => { const h = hotelOf(id); return `<span class="flag info">${esc(h ? h.name : '#' + id)} <button type="button" class="link" data-unsel="${id}" title="Çıkar">✕</button></span>`; }).join('')
+        + (LIVE.sel.length ? ' <button type="button" class="link small" data-unsel="all">hepsini çıkar</button>' : '');
+      qsa('[data-unsel]', main).forEach((b) => b.onclick = () => { LIVE.sel = b.dataset.unsel === 'all' ? [] : LIVE.sel.filter((x) => x !== +b.dataset.unsel); drawSel(); });
+    };
+    const hIn = qs('#lvHotel', main);
+    suggestBox(hIn, () => hz.oteller.filter((h) => !LIVE.sel.includes(+h.id)).map((h) => ({ label: h.name, id: +h.id, keys: h.region || '',
+      html: `${esc(h.name)} <span class="small muted">${esc(h.region || '')}${+h.links ? ' · bağlı' : ''}${+h.rates ? ' · sözleşmeli' : ''}${!+h.links && !+h.rates ? ' · fiyat kaynağı yok' : ''}</span>` })),
+    (it) => { if (LIVE.sel.length >= 60) return toast('Tek aramada en fazla 60 otel.', 'err'); LIVE.sel.push(it.id); hIn.value = ''; drawSel(); });
+    drawSel();
+    const drawRooms = () => {
+      qs('#lvRooms', main).innerHTML = F.rooms.map((r, i) => `<div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end;margin-bottom:6px" data-ri="${i}">
+        <b class="small" style="min-width:52px">Oda ${F.rooms.length > 1 ? i + 1 : ''}</b>
+        <label class="f">Yetişkin<select data-k="adults">${[1, 2, 3, 4, 5, 6].map((n) => `<option ${n === r.adults ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+        <label class="f">Çocuk<select data-k="nch">${[0, 1, 2, 3, 4].map((n) => `<option ${n === r.children.length ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+        ${r.children.map((a, j) => `<label class="f">${j + 1}. çocuk yaşı<select data-age="${j}">${Array.from({ length: 18 }, (_, n) => `<option ${n === a ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`).join('')}
+        <label class="f">Oda adedi<input type="number" data-k="qty" min="1" max="200" value="${r.qty}" style="width:90px"></label>
+        ${F.rooms.length > 1 ? `<button type="button" class="link" data-rdel="${i}">Kaldır</button>` : ''}</div>`).join('');
+      qsa('[data-ri]', main).forEach((row) => {
+        const r = F.rooms[+row.dataset.ri];
+        qs('[data-k="adults"]', row).onchange = (e) => { r.adults = +e.target.value; };
+        qs('[data-k="nch"]', row).onchange = (e) => { const n = +e.target.value; r.children = Array.from({ length: n }, (_, j) => r.children[j] ?? 6); drawRooms(); };
+        qs('[data-k="qty"]', row).onchange = (e) => { r.qty = Math.max(1, Math.min(200, +e.target.value || 1)); e.target.value = r.qty; };
+        qsa('[data-age]', row).forEach((s) => s.onchange = () => { r.children[+s.dataset.age] = +s.value; });
+      });
+      qsa('[data-rdel]', main).forEach((b) => b.onclick = () => { F.rooms.splice(+b.dataset.rdel, 1); drawRooms(); });
+    };
+    drawRooms();
+    qs('#lvAddRoom', main).onclick = () => { if (F.rooms.length >= 10) return toast('En fazla 10 oda tipi.', 'err'); F.rooms.push({ adults: 2, children: [], qty: 1 }); drawRooms(); };
+    const search = async () => {
+      F.check_in = form.check_in.value; F.check_out = form.check_out.value;
+      const box = qs('#lvRes', main);
+      box.innerHTML = '<div class="muted">Oteller sorgulanıyor… (bağlı kaynaklar birkaç saniye sürebilir)</div>';
+      const btn = qs('button[type="submit"]', form); btn.disabled = true;
+      try {
+        LIVE.res = await api('canli_ara', {}, { check_in: F.check_in, check_out: F.check_out, rooms: F.rooms, hotel_ids: LIVE.sel });
+        drawResults(box, LIVE.res, hz, search);
+      } catch (e) { box.innerHTML = `<div class="empty">${esc(e.message)}</div>`; } finally { btn.disabled = false; }
+    };
+    form.addEventListener('submit', (e) => { e.preventDefault(); search(); });
+    if (p.otel && !LIVE.res) search();
+    else if (LIVE.res) drawResults(qs('#lvRes', main), LIVE.res, hz, search);
+  }
+
+  function drawResults(box, res, hz, again) {
+    const q = res.query, pct = +hz.ayar.panel_markup_pct || 0;
+    const withOffers = res.hotels.filter((h) => h.offers.length).length;
+    const expired = () => Date.now() / 1000 > res.expires;
+    const until = new Date(res.expires * 1000);
+    box.innerHTML = `<div class="row" style="margin:6px 0 10px"><b>${trDate(q.check_in)} – ${trDate(q.check_out)} · ${q.nights} gece</b><span class="small muted">${q.rooms.map(roomLabel).join(' · ')}</span><span class="spacer"></span>
+        <span class="small muted">${withOffers} / ${res.hotels.length} otelde uygun oda · fiyatlar ${pad(until.getHours())}:${pad(until.getMinutes())}'e kadar geçerli</span></div>
+      ${res.errors.length ? `<div class="banner">${res.errors.map(esc).join('<br>')}</div>` : ''}
+      ${res.hotels.length ? '' : '<div class="empty">Aranacak otel yok. Otel sayfasında sözleşme fiyatı girin ya da Otel bağlantıları\'ndan bir kaynak bağlayın.</div>'}
+      ${res.hotels.map((h, hi) => `<div class="panel">
+        <div class="row"><h3 style="margin:0"><a href="#/otel/${h.hotel_id}">${esc(h.name)}</a></h3><span class="small" style="color:#c9a227">${starStr(h.stars)}</span><span class="small muted">${esc(h.region || '')}</span><span class="spacer"></span>
+          <span class="flags">${[...new Set(h.sources)].map((s) => `<span class="flag info">${esc(s)}</span>`).join('')}</span></div>
+        ${h.notes.length ? `<div class="small" style="color:var(--warn);margin-top:4px">${h.notes.map(esc).join('<br>')}</div>` : ''}
+        ${!h.offers.length ? '<div class="small muted" style="margin-top:6px">Bu tarihlerde uygun oda bulunamadı.</div>' : q.rooms.map((r, ri) => {
+          const list = h.offers.filter((o) => o.row === ri);
+          if (!list.length) return q.rooms.length > 1 ? `<div class="small muted" style="margin-top:6px">${esc(roomLabel(r))}: uygun oda yok.</div>` : '';
+          return `${q.rooms.length > 1 ? `<div class="small" style="margin-top:8px"><b>${esc(roomLabel(r))}</b></div>` : ''}
+          <div class="tbl-wrap" style="margin-top:6px"><table class="small"><thead><tr><th>Oda</th><th>Pansiyon</th><th>Kaynak</th><th class="num">Gecelik alış</th><th class="num">Oda başı toplam</th><th>Müsait</th><th>İptal</th><th></th></tr></thead><tbody>
+          ${list.map((o, oi) => `<tr${oi >= 6 ? ` class="hidden" data-more="${hi}-${ri}"` : ''}>
+            <td><b>${esc(o.room_name)}</b>${o.info ? `<div class="muted">${esc(o.info)}</div>` : ''}</td>
+            <td>${boardTxt(o.board)}</td><td>${esc(o.provider_name)}</td>
+            <td class="num nowrap">${money(o.nightly, o.currency)}<div class="muted" title="Panel kâr oranı %${pct} ile önerilen acente satışı">satış ≈ ${money(roundUp2(o.nightly * (1 + pct / 100)), o.currency)}</div></td>
+            <td class="num nowrap"><b>${money(o.total, o.currency)}</b>${r.qty > 1 ? `<div class="muted">× ${r.qty} = ${money(o.total * r.qty, o.currency)}</div>` : ''}</td>
+            <td>${o.on_request ? '<span class="flag warn">Sorulacak</span>' : o.qty_avail === null ? '—' : `<span class="flag ${o.qty_avail < r.qty ? 'err' : 'ok'}">${o.qty_avail} oda</span>`}</td>
+            <td title="${esc(o.cancel_text || '')}">${o.refundable === false ? '<span class="flag err">İadesiz</span>' : o.free_cancel_until ? `<span class="flag ok">${fcu(o.free_cancel_until)}'e kadar ücretsiz</span>` : o.cancel_text ? `<span class="muted">${esc(o.cancel_text).slice(0, 60)}</span>` : '<span class="muted">Sözleşmeye göre</span>'}</td>
+            <td><button type="button" class="primary" data-pick="${hi}:${h.offers.indexOf(o)}">Seç</button></td></tr>`).join('')}
+          </tbody></table></div>${list.length > 6 ? `<button type="button" class="link small" data-showmore="${hi}-${ri}">Tüm odaları göster (${list.length})</button>` : ''}`;
+        }).join('')}</div>`).join('')}`;
+    qsa('[data-showmore]', box).forEach((b) => b.onclick = () => { qsa(`[data-more="${b.dataset.showmore}"]`, box).forEach((tr) => tr.classList.remove('hidden')); b.remove(); });
+    qsa('[data-pick]', box).forEach((b) => b.onclick = async () => {
+      if (expired()) { toast('Fiyatların süresi doldu; güncel fiyatlar için yeniden aranıyor.', 'err'); return again(); }
+      const [hi, oi] = b.dataset.pick.split(':').map(Number);
+      const h = res.hotels[hi];
+      const r = await liveBook(h.offers[oi], q, h, hz);
+      if (r) go(`#/grup/${r.booking.id}`);
+    });
+  }
+
+  /* Seçilen teklifle grup açma penceresi. site: siteden gelen online rezervasyon (varsa) */
+  async function liveBook(o, q, h, hz, site = null) {
+    const row = q.rooms[o.row] || q.rooms[0];
+    const nights = q.nights;
+    const sends = o.provider !== 'sozlesme';
+    const agencies = hz.agencies.slice();
+    if (site && site._agency_id && !agencies.some((a) => +a.id === +site._agency_id)) agencies.unshift({ id: site._agency_id, name: 'Web sitesi (online)', markup_pct: null });
+    const pctOf = (id) => { const a = agencies.find((x) => +x.id === +id); return a && a.markup_pct !== null && a.markup_pct !== '' ? +a.markup_pct : +hz.ayar.panel_markup_pct || 0; };
+    const sugg = (id) => roundUp2(o.total / nights * (1 + pctOf(id) / 100));
+    const qty = site ? +site.rooms : row.qty;
+    const sellCur = site ? site.currency : o.currency;
+    const sellPrice = site ? roundUp2(+site.total / Math.max(1, +site.rooms) / nights) : '';
+    const guests = site ? (site.guest_names || site.name || '') : '';
+    const notes = site ? `Online ${site.code} · ${site.name} · ${site.phone || ''} · ${site.email}${site.country ? ' · ' + site.country : ''}${site.message ? '\nMüşteri notu: ' + site.message : ''}` : '';
+    const nameReq = sends;
+    const html = `<div class="small" style="line-height:1.6">
+        <b>${esc(h.name)}</b> · ${trDate(q.check_in)} – ${trDate(q.check_out)} (${nights} gece)<br>
+        ${esc(o.room_name)} · ${boardTxt(o.board)} · ${esc(roomLabel({ ...row, qty: 1 }))}<br>
+        Alış: <b>${money(o.total, o.currency)}</b> oda başı (gecelik ${money(o.nightly, o.currency)}) · kaynak ${esc(o.provider_name)}
+        ${o.refundable === false ? '<br><span class="neg"><b>İadesiz fiyat:</b> iptal edilirse otel ücretin tamamını keser.</span>' : o.free_cancel_until ? `<br>Ücretsiz iptal: ${fcu(o.free_cancel_until)}'e kadar` : ''}
+        ${o.on_request ? '<br><span style="color:var(--warn)">Kontenjan girilmemiş: otelden teyit almadan konfirme etmeyin.</span>' : ''}
+        ${sends ? `<div class="flag info" style="display:block;margin-top:6px;white-space:normal">Kaydet deyince rezervasyon ${esc(o.provider_name)} üzerinden otelin sistemine gönderilir. Grup önce <b>Opsiyon</b> açılır; otel onaylayınca seçtiğiniz duruma geçer ve otel konfirmasyon numarası yazılır.</div>` : ''}
+        ${site ? `<div class="flag warn" style="display:block;margin-top:6px;white-space:normal">Müşteriye sitede ${money(site.total, site.currency)} gösterildi (${site.rooms} oda, bütün konaklama). Satış fiyatı buna göre dolduruldu.</div>` : ''}
+      </div>
+      <div class="grid-form" style="margin-top:10px">
+        <label class="f">Acente<select name="agency_id"><option value="">—</option>${agencies.map((a) => `<option value="${a.id}" ${site && +a.id === +site._agency_id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label>
+        <label class="f">Durum<select name="status">${!sends ? '<option value="teklif">Teklif</option>' : ''}<option value="opsiyon" selected>Opsiyon</option><option value="konfirme">Konfirme</option></select></label>
+        <label class="f">Oda adedi<input type="number" name="qty" min="1" max="200" value="${qty}"></label>
+        <label class="f">Satış dövizi<select name="sell_cur">${S.consts.currencies.map((c) => `<option ${c === sellCur ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
+        <label class="f">Satış fiyatı (oda başı, gecelik)<input type="number" step="0.01" min="0" name="sell_price" value="${sellPrice}" placeholder="${sugg('')}"></label>
+        <label class="f">Opsiyon tarihi<input type="date" name="option_until" value="${addDays(today(), 2)}"></label>
+        <label class="f">Voucher / grup kodu<input type="text" name="code" maxlength="30" placeholder="boşsa sıradaki kod"></label>
+      </div>
+      <div class="small muted" id="lbSum" style="margin-top:4px"></div>
+      <label class="f" style="margin-top:8px">Misafir adları${nameReq ? ' (bağlı otel her oda için en az bir ad ister)' : ''}<textarea name="guests" rows="3" placeholder="Her satıra bir oda; aynı odadakileri virgülle ayırın.&#10;AHMET YILMAZ, AYŞE YILMAZ&#10;JOHN SMITH">${esc(guests)}</textarea></label>
+      <label class="f">Not<textarea name="notes" rows="2">${esc(notes)}</textarea></label>`;
+    const send = async (body, extra = {}) => {
+      try { return await api('canli_rezerve', {}, Object.assign({}, body, extra)); } catch (e) {
+        const d = e.data || {};
+        if (e.status === 409 && d.price_changed) return (await confirmBox('Otel fiyatı değişti', esc(e.message), 'Yeni fiyatla devam')) ? send(body, Object.assign(extra, { accept_total: d.new_total })) : false;
+        if (e.status === 409 && d.duplicate) return (await confirmBox('Benzer grup var', esc(e.message), 'Yine de aç')) ? send(body, Object.assign(extra, { force_dup: 1 })) : false;
+        if (e.status === 409 && d.qty_avail !== undefined && d.can_force) return (await confirmBox('Kontenjan yetmiyor', esc(e.message), 'Kontenjanı aşarak aç', true)) ? send(body, Object.assign(extra, { force_qty: 1 })) : false;
+        throw e;
+      }
+    };
+    const r = await formModal('Canlı fiyatla grup aç', html, async (v) => {
+      const n = Math.max(1, +v.qty || 1);
+      const gl = [];
+      String(v.guests || '').split(/\n/).map((l) => l.trim()).filter(Boolean).forEach((l, i) => l.split(/[,;]/).map((x) => x.trim()).filter(Boolean).forEach((name) => gl.push({ room_no: Math.min(n, i + 1), name, pax: 'ADL' })));
+      if (!v.agency_id) throw new Error('Acente seçin.');
+      if (!(+v.sell_price > 0)) throw new Error('Satış fiyatını yazın (oda başı, gecelik).');
+      const body = { token: o.token, agency_id: +v.agency_id, status: v.status, qty: n, sell_cur: v.sell_cur, sell_price: +v.sell_price, option_until: v.status === 'konfirme' ? '' : v.option_until, code: v.code, guests: gl, notes: v.notes };
+      if (site) body.site_id = site.id;
+      return send(body);
+    }, {
+      ok: sends ? 'Grubu aç ve otele gönder' : 'Grubu aç', onOpen: (bg) => {
+        agencyCombo(bg, agencies);
+        const f = (n) => qs(`[name="${n}"]`, bg);
+        const sum = () => {
+          const n = Math.max(1, +f('qty').value || 1), sp = +f('sell_price').value || 0, cur = f('sell_cur').value;
+          qs('#lbSum', bg).innerHTML = `Alış toplamı: <b>${money(o.total * n, o.currency)}</b>${sp ? ` · Satış toplamı: <b>${money(sp * n * nights, cur)}</b>${cur === o.currency ? ` · Kâr: <b>${money(sp * n * nights - o.total * n, cur)}</b>` : ' (kâr, kurla grup sayfasında hesaplanır)'}` : ''}`;
+        };
+        f('agency_id').addEventListener('change', () => { if (!site) { f('sell_price').placeholder = sugg(f('agency_id').value); if (f('sell_cur').value === o.currency && !f('sell_price').dataset.typed) f('sell_price').value = sugg(f('agency_id').value); sum(); } });
+        f('sell_price').addEventListener('input', () => { f('sell_price').dataset.typed = '1'; sum(); });
+        ['qty', 'sell_cur'].forEach((n) => f(n).addEventListener('input', sum));
+        f('status').addEventListener('change', () => { f('option_until').disabled = f('status').value === 'konfirme'; });
+        sum();
+      },
+    });
+    if (!r) return null;
+    const x = r.ext;
+    if (!x) toast('Grup açıldı.', 'ok');
+    else if (x.state === 'onayli') toast(`Grup açıldı; ${x.provider_name} onayladı${x.ext_id ? ' (no: ' + x.ext_id + ')' : ''}.`, 'ok');
+    else if (x.state === 'hata') toast(`Grup açıldı ama otelin sistemine gönderilemedi: ${x.error || ''} Grup sayfasından "Tekrar gönder" deyin.`, 'err');
+    else toast(`Grup açıldı; ${x.provider_name} onayı bekleniyor.`, 'ok');
+    return r;
+  }
+
+  /* Siteden gelen online rezervasyonlar */
+  async function viewSiteBookings(main, p, hz, sub) {
+    const durum = p.durum ?? 'yeni';
+    const d = await api('site_rez', { durum });
+    const tab = (k, l) => `<a class="btn ${durum === k ? 'primary' : ''}" href="#/canli?sekme=site&durum=${k}">${l}${k && d.counts[k] ? ' (' + d.counts[k] + ')' : ''}</a>`;
+    main.innerHTML = resTabs('canli') + sub + `<h1>Siteden gelen online rezervasyonlar</h1>
+      <div class="small muted">Müşteri sitedeki "Müsaitlik ve fiyat" kutusunda fiyat görüp rezervasyon bıraktı. Ödeme alınmadı. <b>Gruba çevir</b> güncel fiyatı yeniden sorar ve grubu açar (bağlı otelde otelin sistemine de gönderir); sonra müşteriye onay e-postası yazın.</div>
+      ${d.site_on ? '' : `<div class="banner">Sitedeki kutu şu an kapalı; müşteriler yeni rezervasyon bırakamaz.${can('baglanti') ? ' <a href="#/baglantilar?sekme=ayar">Ayarlardan açın</a>' : ''}</div>`}
+      <div class="quick" style="margin:10px 0">${tab('yeni', 'Yeni')}${tab('onaylandi', 'Gruba çevrilen')}${tab('reddedildi', 'Reddedilen')}${tab('iptal', 'Vazgeçen')}${tab('', 'Hepsi')}</div>
+      ${d.rows.length ? `<div class="rcards">${d.rows.map((s) => `<div class="rcard">
+        <div class="row"><b>${esc(s.code)}</b><span class="flag ${{ yeni: 'err', onaylandi: 'ok', reddedildi: 'info', iptal: 'info' }[s.status] || 'info'}">${esc(d.statuses[s.status] || s.status)}</span><span class="spacer"></span><span class="small muted">${trDT(s.created_at)}</span></div>
+        <div><a href="#/otel/${s.hotel_id}"><b>${esc(s.hotel || '#' + s.hotel_id)}</b></a> · ${trDate(s.check_in)} – ${trDate(s.check_out)} (${nightsBetween(s.check_in, s.check_out)} gece)</div>
+        <div class="small">${esc(s.room_name || '')} · ${boardTxt(s.board)} · ${s.rooms} oda · ${s.adults} yetişkin${s.children ? ' + çocuk (' + esc(s.children) + ' yaş)' : ''} · ${esc(s.provider_name)}</div>
+        <div>Müşteriye: <b>${money(s.total, s.currency)}</b>${s.buy_total !== null ? ` <span class="small muted">· alış ${money(s.buy_total, s.buy_currency)}</span>` : ''}</div>
+        <div class="small">${esc(s.name)} · <a href="mailto:${esc(s.email)}">${esc(s.email)}</a> · <a href="tel:${esc((s.phone || '').replace(/[^+0-9]/g, ''))}">${esc(s.phone || '')}</a>${s.country ? ' · ' + esc(s.country) : ''} · dil ${esc((s.lang || '').toUpperCase())}</div>
+        ${s.guest_names ? `<div class="small">Misafirler: ${esc(s.guest_names)}</div>` : ''}
+        ${s.message ? `<div class="small" style="white-space:pre-wrap">Not: ${esc(s.message)}</div>` : ''}
+        ${s.staff_note ? `<div class="small muted" style="white-space:pre-wrap">Ekip notu: ${esc(s.staff_note)}</div>` : ''}
+        ${s.booking_id ? `<div><a href="#/grup/${s.booking_id}">Grup ${esc(s.booking_code || '#' + s.booking_id)}</a> ${s.booking_status ? statusBadge(s.booking_status) : ''}</div>` : ''}
+        <div class="actions" style="margin-top:6px">${s.status === 'yeni' ? `<button class="primary" data-conv="${s.id}">Gruba çevir</button><button data-st="${s.id}:reddedildi">Reddet</button><button data-st="${s.id}:iptal">Müşteri vazgeçti</button>` : ''}<button class="link" data-note="${s.id}">Not</button>${s.status !== 'yeni' && !s.booking_id ? `<button class="link" data-st="${s.id}:yeni">Yeniye al</button>` : ''}</div>
+      </div>`).join('')}</div>` : '<div class="empty">Bu durumda kayıt yok.</div>'}`;
+    const rowOf = (id) => d.rows.find((x) => +x.id === +id);
+    const upd = async (s, data) => { await api('site_rez_guncelle', {}, Object.assign({ id: s.id, version: s.version, status: s.status, staff_note: s.staff_note || '' }, data)); route(); };
+    qsa('[data-st]', main).forEach((b) => b.onclick = async () => {
+      const [id, st] = b.dataset.st.split(':'); const s = rowOf(id);
+      const v = await modal(d.statuses[st], `<label class="f">Ekip notu (neden?)<textarea name="n">${esc(s.staff_note || '')}</textarea></label>${st !== 'yeni' ? '<p class="small muted">Müşteriye e-postayı ayrıca siz yazın; panel müşteriye otomatik mesaj göndermez.</p>' : ''}`, { ok: 'Kaydet' });
+      if (v) try { await upd(s, { status: st, staff_note: v.n }); } catch (e) { toast(e.message, 'err'); }
+    });
+    qsa('[data-note]', main).forEach((b) => b.onclick = async () => {
+      const s = rowOf(b.dataset.note);
+      const v = await modal('Ekip notu', `<label class="f">Not<textarea name="n">${esc(s.staff_note || '')}</textarea></label>`, { ok: 'Kaydet' });
+      if (v) try { await upd(s, { staff_note: v.n }); } catch (e) { toast(e.message, 'err'); }
+    });
+    qsa('[data-conv]', main).forEach((b) => b.onclick = async () => {
+      const s = rowOf(b.dataset.conv);
+      b.disabled = true; b.textContent = 'Güncel fiyat soruluyor…';
+      let t;
+      try { t = await api('site_teklif', { id: s.id }); } catch (e) { toast(e.message, 'err'); b.disabled = false; b.textContent = 'Gruba çevir'; return; }
+      b.disabled = false; b.textContent = 'Gruba çevir';
+      const h = t.search.hotels[0];
+      const offers = h ? h.offers : [];
+      const isPick = (o) => o.provider === t.pick.provider && o.room_code === t.pick.room_code && o.board === t.pick.board;
+      offers.sort((a, c) => (isPick(c) ? 1 : 0) - (isPick(a) ? 1 : 0));
+      let chosen = null;
+      await modal(`${s.code} · güncel fiyatlar`, `${t.search.errors.length ? `<div class="banner">${t.search.errors.map(esc).join('<br>')}</div>` : ''}
+        ${offers.length ? `<div class="small muted">Müşterinin seçtiği oda işaretli. Başka oda seçerseniz müşteriye haber verin.</div><div class="tbl-wrap"><table class="small"><thead><tr><th>Oda</th><th>Pansiyon</th><th class="num">Oda başı alış</th><th>Müsait</th><th></th></tr></thead><tbody>
+          ${offers.map((o, i) => `<tr${isPick(o) ? ' style="background:var(--ok-bg)"' : ''}><td>${isPick(o) ? '✔ ' : ''}${esc(o.room_name)} <span class="muted">${esc(o.provider_name)}</span></td><td>${boardTxt(o.board)}</td><td class="num">${money(o.total, o.currency)}</td>
+            <td>${o.on_request ? '<span class="flag warn">Sorulacak</span>' : o.qty_avail === null ? '—' : o.qty_avail + ' oda'}</td><td><button type="button" class="primary" data-ch="${i}">Seç</button></td></tr>`).join('')}</tbody></table></div>`
+        : `<div class="empty">Bu tarihlerde otelde uygun oda kalmadı.${h && h.notes.length ? '<br>' + h.notes.map(esc).join('<br>') : ''} Müşteriyle görüşüp reddedin ya da başka otel önerin.</div>`}`,
+      { ok: 'Kapat', cancel: '', onOpen: (bg) => qsa('[data-ch]', bg).forEach((x) => x.onclick = () => { chosen = offers[+x.dataset.ch]; qs('[data-x="1"]', bg).click(); }) });
+      if (!chosen) return;
+      const r = await liveBook(chosen, t.search.query, h, hz, Object.assign({}, t.site, { _agency_id: t.agency_id }));
+      if (r) go(`#/grup/${r.booking.id}`);
+    });
+  }
+
+  /* Grup sayfası: otelin sistemine gönderim durumu */
+  async function bookingExtBox(el, b) {
+    if (!el) return;
+    const rows = (await api('grup_ext', { id: b.id })).rows;
+    b._ext = rows;
+    if (!rows.length) { el.innerHTML = ''; return; }
+    el.innerHTML = `<div class="panel" style="padding:10px 14px"><b>🔌 Otelin sistemi</b>
+      ${rows.map((x) => `<div class="row" style="flex-wrap:wrap;gap:8px;margin-top:6px">${extFlag(x.state, x.state_name)}<span>${esc(x.provider_name)}</span>
+        ${x.ext_id ? `<span>Otel no: <b>${esc(x.ext_id)}</b></span>` : ''}<span class="small muted">Ref ${esc(x.ext_ref)}</span>
+        ${x.amount !== null ? `<span class="small">Alış ${money(x.amount, x.currency)}</span>` : ''}
+        ${x.free_cancel_until && x.state === 'onayli' ? `<span class="small">Ücretsiz iptal: ${fcu(x.free_cancel_until)}'e kadar</span>` : ''}
+        <span class="small muted">${trDT(x.updated_at || x.created_at)}${x.tries > 1 ? ' · ' + x.tries + ' deneme' : ''}</span><span class="spacer"></span>
+        ${can('booking') && x.state === 'hata' ? `<button data-ex="ext_tekrar:${x.id}">Tekrar gönder</button>` : ''}
+        ${can('booking') && ['bekliyor', 'gonderiliyor'].includes(x.state) ? `<button data-ex="ext_durum:${x.id}">Durumu sor</button>` : ''}
+        ${can('booking') && x.state === 'iptal_hata' ? `<button class="danger" data-ex="ext_iptal:${x.id}">İptali tekrar dene</button>` : ''}
+        ${x.error ? `<div class="small neg" style="flex-basis:100%">${esc(x.error)}</div>` : ''}</div>`).join('')}
+      ${rows.some((x) => x.state === 'onayli') ? '<div class="small muted" style="margin-top:6px">Grubu iptal ederseniz otelin sisteminde de iptal etmeniz sorulur.</div>' : ''}</div>`;
+    qsa('[data-ex]', el).forEach((btn) => btn.onclick = async () => {
+      const [a, id] = btn.dataset.ex.split(':');
+      if (a === 'ext_iptal' && !(await confirmBox('Otelde iptal', 'Rezervasyon otelin sisteminde iptal edilsin mi? Ücretsiz iptal süresi geçtiyse otel ceza keser.', 'İptal et', true))) return;
+      btn.disabled = true;
+      try {
+        const r = await api(a, {}, { id: +id });
+        toast(`${r.provider_name}: ${r.state_name}${r.error ? ' · ' + r.error : ''}`, r.state === 'hata' || r.state === 'iptal_hata' ? 'err' : 'ok');
+        route();
+      } catch (e) { toast(e.message, 'err'); btn.disabled = false; }
+    });
+  }
+
+  /* Otel sayfası: online bağlantı bölümü */
+  const PMS_LIST = ['Elektraweb', 'Sistem Otel', 'AmonRa', 'Opera (Oracle)', 'Protel', 'HotelRunner', 'Fidelio', 'Otelim', 'Kendi programı', 'Bilinmiyor'];
+  const CM_LIST = ['HotelRunner', 'Elektraweb Kanal Yöneticisi', 'SiteMinder', 'Hotelinking', 'RateGain', 'Yok'];
+  async function hotelLinkSection(el, hotelId) {
+    if (!el || !(can('hotel') || can('booking') || can('baglanti'))) return;
+    const d = await api('otel_baglanti', { id: hotelId });
+    const edit = can('hotel');
+    const reload = () => hotelLinkSection(el, hotelId).catch((e) => toast(e.message, 'err'));
+    const provOf = (k) => d.providers.find((x) => x.key === k) || { name: k, needs_code: false };
+    el.innerHTML = `<div class="panel"><div class="row"><h2 style="margin:0">🔌 Online bağlantı</h2>
+        ${d.conn_state ? `<span class="flag ${d.conn_state === 'canli' ? 'ok' : 'info'}">${esc(d.conn_states[d.conn_state])}</span>` : ''}<span class="spacer"></span>
+        ${edit ? '<button id="hlInfo">Program bilgisi</button><button class="primary" id="hlAdd">+ Bağlantı ekle</button>' : ''}</div>
+      <div class="small muted" style="margin-top:4px">Otelin ön büro programı: <b>${esc(d.pms || '—')}</b> · kanal yöneticisi: <b>${esc(d.channel_mgr || '—')}</b>.
+        Sözleşme fiyatı ve kontenjanınız bağlantı eklemeden canlı aramada kullanılır. Kanal yöneticisinden API gelince buraya otel kodunu ekleyin.</div>
+      ${d.links.length ? `<div class="tbl-wrap" style="margin-top:8px"><table class="small"><thead><tr><th>Kaynak</th><th>Otel kodu</th><th>Durum</th><th>Sitede</th><th>Oda adları</th><th>Not</th><th></th></tr></thead><tbody>
+        ${d.links.map((l) => `<tr><td><b>${esc(l.provider_name)}</b></td><td>${esc(l.ext_code || '—')}</td>
+          <td>${+l.active ? (l.provider_ready ? '<span class="flag ok">Çalışıyor</span>' : '<span class="flag warn">Kaynak kapalı / anahtar yok</span>') : '<span class="flag info">Pasif</span>'}</td>
+          <td>${+l.site_on ? 'Evet' : 'Hayır'}</td><td>${l.rooms.length ? l.rooms.length + ' oda ayarlı' : '—'}</td><td>${esc(l.note || '')}</td>
+          <td class="nowrap">${edit ? `<button class="link" data-le="${l.id}">Düzenle</button> <button class="link" data-lr="${l.id}">Oda adları</button> <button class="link" data-ld="${l.id}">Sil</button>` : ''}</td></tr>`).join('')}
+      </tbody></table></div>` : ''}</div>`;
+    if (!edit) return;
+    qs('#hlInfo', el).onclick = async () => {
+      const r = await formModal('Otelin programı', `<datalist id="pmsL">${PMS_LIST.map((x) => `<option value="${esc(x)}">`).join('')}</datalist><datalist id="cmL">${CM_LIST.map((x) => `<option value="${esc(x)}">`).join('')}</datalist>
+        <div class="grid-form"><label class="f">Ön büro programı<input name="pms" list="pmsL" maxlength="60" value="${esc(d.pms || '')}"></label>
+        <label class="f">Kanal yöneticisi<input name="channel_mgr" list="cmL" maxlength="60" value="${esc(d.channel_mgr || '')}"></label>
+        <label class="f">Bize bağlantı durumu<select name="conn_state"><option value="">—</option>${Object.entries(d.conn_states).map(([k, v]) => `<option value="${k}" ${k === d.conn_state ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label></div>
+        <p class="small muted">Hangi otelin hangi programı kullandığını bilmek, toplu API başvurusunda hangi firmaya gideceğimizi gösterir.</p>`,
+      (v) => api('otel_baglanti_kaydet', {}, { hotel_id: hotelId, version: d.version, pms: v.pms, channel_mgr: v.channel_mgr, conn_state: v.conn_state }));
+      if (r) { toast('Kaydedildi.', 'ok'); reload(); }
+    };
+    const linkForm = async (l) => {
+      const provs = d.providers.filter((x) => l ? x.key === l.provider : !d.links.some((y) => y.provider === x.key));
+      if (!provs.length) return toast('Bu otel bütün kaynaklara zaten bağlı.', 'err');
+      const r = await formModal(l ? 'Bağlantıyı düzenle' : 'Bağlantı ekle', `<div class="grid-form">
+        <label class="f">Kaynak<select name="provider" ${l ? 'disabled' : ''}>${provs.map((x) => `<option value="${x.key}">${esc(x.name)}</option>`).join('')}</select></label>
+        <label class="f" id="lfCode"><span id="lfCodeL">Otel kodu</span><input name="ext_code" maxlength="120" value="${esc(l ? l.ext_code || '' : '')}"></label></div>
+        <div class="small muted" id="lfHint"></div>
+        <label class="chk"><input type="checkbox" name="active" ${!l || +l.active ? 'checked' : ''}> Aktif (canlı aramada kullanılır)</label>
+        <label class="chk"><input type="checkbox" name="site_on" ${!l || +l.site_on ? 'checked' : ''}> Sitedeki fiyat kutusunda da göster</label>
+        <label class="f">Not<input name="note" value="${esc(l ? l.note || '' : '')}"></label>`,
+      (v) => api('link_kaydet', {}, { id: l ? l.id : null, version: l ? l.version : null, hotel_id: hotelId, provider: l ? l.provider : v.provider, ext_code: v.ext_code, active: v.active, site_on: v.site_on, note: v.note }), {
+        onOpen: (bg) => {
+          const sel = qs('[name="provider"]', bg);
+          const upd = () => { const p = provOf(sel.value); qs('#lfCode', bg).style.display = p.needs_code ? '' : 'none'; qs('#lfCodeL', bg).textContent = p.code_label || 'Otel kodu'; qs('#lfHint', bg).textContent = p.needs_code ? (p.code_hint || '') : (sel.value === 'sozlesme' ? 'Sözleşme fiyatı bağlantı satırı olmadan da kullanılır; bu satırla yalnız sitede gösterip göstermemeyi ayarlarsınız.' : ''); };
+          sel.addEventListener('change', upd); upd();
+        },
+      });
+      if (r) { toast('Bağlantı kaydedildi.', 'ok'); reload(); }
+    };
+    qs('#hlAdd', el).onclick = () => linkForm(null);
+    qsa('[data-le]', el).forEach((b) => b.onclick = () => linkForm(d.links.find((x) => +x.id === +b.dataset.le)));
+    qsa('[data-ld]', el).forEach((b) => b.onclick = async () => {
+      if (!(await confirmBox('Bağlantıyı sil', 'Bu bağlantı silinsin mi? Geçici kapatmak için "Düzenle"den pasif yapabilirsiniz.', 'Sil', true))) return;
+      try { await api('link_sil', {}, { id: +b.dataset.ld }); reload(); } catch (e) { toast(e.message, 'err'); }
+    });
+    qsa('[data-lr]', el).forEach((b) => b.onclick = async () => {
+      const l = d.links.find((x) => +x.id === +b.dataset.lr);
+      const rows = l.rooms.map((x) => ({ ext_room: x.ext_room, label: x.label || '', hidden: !!+x.hidden }));
+      const draw = (bg) => {
+        qs('#rnList', bg).innerHTML = rows.length ? `<table class="small"><thead><tr><th>Kaynaktaki oda (kod / ad)</th><th>Bizim adımız</th><th>Gizle</th></tr></thead><tbody>${rows.map((x, i) => `<tr><td>${esc(x.ext_room)}</td>
+          <td><input data-rl="${i}" value="${esc(x.label)}" maxlength="120"></td><td><input type="checkbox" data-rh="${i}" ${x.hidden ? 'checked' : ''}></td></tr>`).join('')}</tbody></table>` : '<div class="small muted">Henüz oda yok. "Odaları getir" ile kaynaktan çekin.</div>';
+        qsa('[data-rl]', bg).forEach((i) => i.oninput = () => { rows[+i.dataset.rl].label = i.value; });
+        qsa('[data-rh]', bg).forEach((i) => i.onchange = () => { rows[+i.dataset.rh].hidden = i.checked; });
+      };
+      const r = await formModal(`${l.provider_name}: oda adları`, `<p class="small muted">Kaynağın oda adı karışık ya da İngilizce olabilir. Burada vereceğiniz ad canlı aramada, grupta ve sitede görünür. "Gizle" o odayı hiç göstermez.</p>
+        <button type="button" id="rnFetch">Odaları getir (önümüzdeki hafta, 2 kişi)</button><div id="rnList" class="tbl-wrap" style="margin-top:8px"></div>`,
+      () => api('oda_adlari', {}, { link_id: l.id, rooms: rows }), {
+        onOpen: (bg) => {
+          draw(bg);
+          qs('#rnFetch', bg).onclick = async (e) => {
+            e.target.disabled = true; e.target.textContent = 'Soruluyor…';
+            try {
+              const ci = addDays(today(), 7);
+              const res = await api('canli_ara', {}, { check_in: ci, check_out: addDays(ci, 2), rooms: [{ adults: 2, children: [], qty: 1 }], hotel_ids: [hotelId] });
+              const got = (res.hotels[0] ? res.hotels[0].offers : []).filter((o) => o.provider === l.provider);
+              got.forEach((o) => { if (!rows.some((x) => x.ext_room === o.room_code)) rows.push({ ext_room: o.room_code, label: '', hidden: false }); });
+              toast(got.length ? `${got.length} teklif bulundu.` : 'Kaynaktan oda gelmedi (tarih dolu olabilir ya da gizli odalar listede).', got.length ? 'ok' : 'err');
+              draw(bg);
+            } catch (er) { toast(er.message, 'err'); }
+            e.target.disabled = false; e.target.textContent = 'Odaları getir (önümüzdeki hafta, 2 kişi)';
+          };
+        },
+      });
+      if (r) { toast('Oda adları kaydedildi.', 'ok'); reload(); }
+    });
+  }
+
+  /* Otel bağlantıları: kaynaklar, oteller, ayarlar, kayıt */
+  async function viewLinks(main, p) {
+    if (!can('baglanti') && !can('hotel')) { main.innerHTML = '<div class="empty">Bu sayfa için yetkiniz yok.</div>'; return; }
+    main.innerHTML = '<div class="muted">Yükleniyor…</div>';
+    const d = await api('baglanti');
+    const sek = p.sekme || 'kaynaklar';
+    const ed = d.can_edit;
+    const tab = (k, l) => `<a class="btn ${sek === k ? 'primary' : ''}" href="#/baglantilar?sekme=${k}">${l}</a>`;
+    const A = d.ayar;
+    const saveAyar = async (patch) => { const r = await api('baglanti_ayar', {}, Object.assign({}, A, patch)); toast('Ayarlar kaydedildi.', 'ok'); return r; };
+    let body = '';
+    if (sek === 'kaynaklar') {
+      body = `<div class="small muted" style="margin-bottom:10px">API geldiğinde yapılacak üç adım: <b>1)</b> kaynağın kartında "Bilgileri gir" ve "Bağlantıyı dene", <b>2)</b> "Aç", <b>3)</b> otel sayfasında "Online bağlantı → Bağlantı ekle" ile otel kodunu girin. Gerisi hazır.</div>
+        <div class="rcards">${d.kaynaklar.map((k) => `<div class="rcard">
+          <div class="row"><b>${esc(k.name)}</b><span class="spacer"></span>
+            ${k.external ? `<span class="flag ${k.ready ? 'ok' : 'warn'}">${k.ready ? 'Bilgiler girildi' : 'API bilgisi bekleniyor'}</span>` : ''}
+            <span class="flag ${k.on ? 'ok' : 'info'}">${k.on ? 'Açık' : 'Kapalı'}</span></div>
+          <div class="small">${esc(k.desc)}</div>
+          ${k.status_note ? `<div class="small muted">${esc(k.status_note)}</div>` : ''}
+          ${k.fields.length ? `<div class="small" style="margin-top:4px">${k.fields.map((f) => `${f.set ? '✔' : f.required ? '✖' : '·'} ${esc(f.label)}${f.shown ? ': <b>' + esc(f.shown) + '</b>' : ''}`).join('<br>')}</div>` : ''}
+          ${k.env ? `<div class="small">Ortam: <b>${k.env === 'live' ? 'Canlı (gerçek rezervasyon)' : 'Test (sandbox)'}</b></div>` : ''}
+          <div class="small muted">${k.links} otel bağlı</div>
+          ${ed && !d.egitim ? `<div class="actions" style="margin-top:6px">
+            ${k.fields.length ? `<button data-keys="${k.key}">Bilgileri gir</button>${k.ready ? `<button data-test="${k.key}">Bağlantıyı dene</button>` : ''}` : ''}
+            ${k.external ? `<button class="${k.on ? '' : 'primary'}" data-on="${k.key}" ${!k.ready && !k.on ? 'disabled title="Önce API bilgilerini girin"' : ''}>${k.on ? 'Kapat' : 'Aç'}</button>` : ''}
+            ${k.key === 'deneme' ? `<button data-deneme>${k.on ? 'Kapat' : 'Aç (site kutusunu denemek için)'}</button>` : ''}
+            ${k.env ? `<button class="link" data-env="${k.key}">${k.env === 'live' ? 'Teste al' : 'Canlıya al'}</button>` : ''}
+            ${k.fields.some((f) => f.set) ? `<button class="link" data-delkeys="${k.key}">Bilgileri sil</button>` : ''}</div>` : ''}
+        </div>`).join('')}</div>`;
+    } else if (sek === 'oteller') {
+      const ot = d.oteller || [];
+      body = `${(d.pms_ozet || []).length ? `<div class="flags" style="margin-bottom:8px">${d.pms_ozet.map((x) => `<span class="flag info">${esc(x.pms)}: ${x.n} otel</span>`).join('')}</div>` : ''}
+        <div class="small muted" style="margin-bottom:8px">Otelin programını ve bağlantısını otel sayfasındaki "Online bağlantı" bölümünden girin. Satıra tıklayınca otel açılır.</div>
+        <div class="filters"><label class="f">Ara<input id="otQ" placeholder="otel, bölge, program…"></label></div>
+        ${ot.length ? `<div class="tbl-wrap"><table><thead><tr><th>Otel</th><th>Bölge</th><th>Ön büro programı</th><th>Kanal yöneticisi</th><th>Durum</th><th class="num">Bağlantı</th><th>Sitede</th></tr></thead><tbody>
+          ${ot.map((h) => `<tr class="click" data-id="${h.id}" data-k="${esc(normTr([h.name, h.region, h.pms, h.channel_mgr].join(' ')))}"><td><b>${esc(h.name)}</b> <span class="small" style="color:#c9a227">${starStr(h.stars)}</span></td><td>${esc(h.region || '')}</td>
+            <td>${esc(h.pms || '—')}</td><td>${esc(h.channel_mgr || '—')}</td><td>${h.conn_state ? `<span class="flag ${h.conn_state === 'canli' ? 'ok' : 'info'}">${esc(d.conn_states[h.conn_state] || h.conn_state)}</span>` : '—'}</td>
+            <td class="num">${+h.links || ''}</td><td>${h.site_slug ? '✔' : ''}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">Henüz otel yok.</div>'}`;
+    } else if (sek === 'ayar') {
+      const snippet = `<div id="lx-musaitlik" data-otel="OTEL-SAYFA-ADI" data-dil="en"></div>\n<script src="/panel/assets/musaitlik.js" charset="utf-8" defer></script>`;
+      body = `<form class="panel" id="ayForm">
+        <h3 style="margin-top:0">Sitedeki "Müsaitlik ve fiyat" kutusu</h3>
+        <label class="chk"><input type="checkbox" name="site_on" ${A.site_on ? 'checked' : ''}> Kutu açık (otel sayfalarında müşteri fiyat görüp rezervasyon bırakabilir)</label>
+        <div class="grid-form" style="margin-top:8px">
+          <label class="f">Site kâr oranı (%)<input type="number" step="0.01" min="0" max="300" name="site_markup_pct" value="${A.site_markup_pct}"></label>
+          <label class="f">Varsayılan döviz<select name="site_default_currency">${S.consts.currencies.map((c) => `<option ${c === A.site_default_currency ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
+          <label class="f">Bildirim e-postası<input name="notify_to" value="${esc(A.notify_to || '')}" placeholder="boşsa talep bildirim alıcıları"></label>
+        </div>
+        <div class="row" style="gap:12px;margin-top:6px"><span class="small">Sitedeki dövizler:</span>${S.consts.currencies.map((c) => `<label class="chk"><input type="checkbox" data-cur="${c}" ${A.site_currencies.includes(c) ? 'checked' : ''}> ${c}</label>`).join('')}</div>
+        <label class="chk"><input type="checkbox" name="site_contract" ${A.site_contract ? 'checked' : ''}> Sözleşme fiyatlarımız da sitede gösterilsin</label>
+        <label class="chk"><input type="checkbox" name="site_on_request" ${A.site_on_request ? 'checked' : ''}> Kontenjanı girilmemiş (sorulacak) odalar da sitede fiyatlı gösterilsin</label>
+        <h3>Panel</h3>
+        <div class="grid-form">
+          <label class="f">Önerilen acente kârı (%)<input type="number" step="0.01" min="0" max="300" name="panel_markup_pct" value="${A.panel_markup_pct}"></label>
+          <label class="f">Arama sonucunu sakla (dakika)<input type="number" min="1" max="120" name="cache_min" value="${A.cache_min}"></label>
+        </div>
+        <div class="small muted">Acentenin kendi kâr oranı girilmişse (acente sayfası) öneride o kullanılır.</div>
+        ${ed ? '<div class="actions" style="margin-top:12px"><span class="spacer"></span><button class="primary" type="submit">Kaydet</button></div>' : ''}
+      </form>
+      <div class="panel"><h3 style="margin-top:0">Siteye ekleme</h3><div class="small">Otel sayfasına şu iki satır eklenince kutu görünür (otel sayfa adı panelde otelin "site adı" alanıdır, dil sayfanın dilidir):</div>
+        <pre style="white-space:pre-wrap;background:var(--bg,#f4f6f8);padding:8px;border-radius:8px;font-size:12px">${esc(snippet)}</pre></div>`;
+    } else {
+      const lg = d.log || [];
+      body = lg.length ? `<div class="tbl-wrap"><table class="small"><thead><tr><th>Zaman</th><th>Kaynak</th><th>İşlem</th><th>Otel</th><th></th><th class="num">ms</th><th>Özet</th><th>Kullanıcı</th></tr></thead><tbody>
+        ${lg.map((l) => `<tr><td class="nowrap">${trDT(l.at)}</td><td>${esc(l.provider)}</td><td>${esc(l.action)}</td><td>${esc(l.hotel || '')}</td><td>${+l.ok ? '<span class="flag ok">tamam</span>' : '<span class="flag err">hata</span>'}</td>
+          <td class="num">${l.ms ?? ''}</td><td>${esc(l.summary || '')}${l.error ? `<div class="neg">${esc(l.error)}</div>` : ''}</td><td>${esc(l.user_name || '')}</td></tr>`).join('')}</tbody></table></div>
+        <div class="small muted">Son 100 işlem. Misafir adı ve API anahtarı kayda yazılmaz.</div>` : '<div class="empty">Henüz bağlantı işlemi yok.</div>';
+    }
+    main.innerHTML = `<div class="row"><h1>Otel bağlantıları</h1><span class="spacer"></span>${can('booking') ? '<a class="btn" href="#/canli">🔎 Canlı arama</a>' : ''}</div>
+      <div class="small muted">Otellerin kanal yöneticilerine (RateHawk, HotelRunner, Elektraweb) API ile bağlanma yeri. Fotoğraf ve otel bilgisi bizde kalır; buradan müsaitlik, fiyat ve rezervasyon gelip gider.</div>
+      ${d.egitim ? '<div class="banner">Eğitim bölümündesiniz: dış bağlantılar kapalı, API bilgisi girilmez. Canlı aramada Deneme kaynağı örnek fiyat verir.</div>' : ''}
+      <div class="quick" style="margin:10px 0">${tab('kaynaklar', 'Kaynaklar')}${ed ? tab('oteller', 'Oteller') + tab('ayar', 'Ayarlar') + tab('kayit', 'Kayıt') : ''}</div>${body}`;
+
+    if (sek === 'kaynaklar' && ed) {
+      const kOf = (key) => d.kaynaklar.find((k) => k.key === key);
+      qsa('[data-keys]', main).forEach((b) => b.onclick = async () => {
+        const k = kOf(b.dataset.keys);
+        const r = await formModal(`${k.name}: API bilgileri`, `<p class="small muted">Bilgiler sunucuda, tarayıcıdan açılamayan bir dosyada saklanır ve bir daha ekranda gösterilmez. Boş bıraktığınız alan eski değerini korur.</p>
+          <div class="grid-form">${k.fields.map((f) => `<label class="f">${esc(f.label)}${f.required ? ' *' : ''}<input name="${f.key}" type="${f.secret ? 'password' : 'text'}" autocomplete="off" value="${esc(f.shown || '')}" placeholder="${f.set && f.secret ? 'kayıtlı (değiştirmek için yazın)' : ''}"></label>${f.hint ? `<div class="small muted" style="grid-column:1/-1;margin-top:-6px">${esc(f.hint)}</div>` : ''}`).join('')}</div>`,
+        (v) => api('baglanti_anahtar', {}, { provider: k.key, values: v }));
+        if (r) { toast('Kaydedildi. Şimdi "Bağlantıyı dene" deyin.', 'ok'); route(); }
+      });
+      qsa('[data-test]', main).forEach((b) => b.onclick = async () => {
+        b.disabled = true; b.textContent = 'Deneniyor…';
+        try { const r = await api('baglanti_test', {}, { provider: b.dataset.test }); toast(r.msg || (r.ok ? 'Bağlantı çalışıyor.' : 'Bağlanılamadı.'), r.ok ? 'ok' : 'err'); } catch (e) { toast(e.message, 'err'); }
+        b.disabled = false; b.textContent = 'Bağlantıyı dene';
+      });
+      qsa('[data-on]', main).forEach((b) => b.onclick = async () => {
+        const k = kOf(b.dataset.on);
+        if (!k.on && k.env === 'live' && !(await confirmBox('Canlı ortam', `${esc(k.name)} canlı ortamda açılacak: buradan açılan rezervasyonlar gerçek olur ve otel ücret keser. Devam edilsin mi?`, 'Aç'))) return;
+        try { await saveAyar({ providers: { [k.key]: { on: !k.on, env: k.env } } }); route(); } catch (e) { toast(e.message, 'err'); }
+      });
+      qsa('[data-env]', main).forEach((b) => b.onclick = async () => {
+        const k = kOf(b.dataset.env); const live = k.env !== 'live';
+        if (live && !(await confirmBox('Canlıya al', `${esc(k.name)} gerçek ortama alınsın mı? Firmanın sertifikasyonu (test rezervasyonları) bitmeden canlıya almayın.`, 'Canlıya al', true))) return;
+        try { await saveAyar({ providers: { [k.key]: { on: k.on, env: live ? 'live' : 'test' } } }); route(); } catch (e) { toast(e.message, 'err'); }
+      });
+      const dn = qs('[data-deneme]', main);
+      if (dn) dn.onclick = async () => {
+        const on = !kOf('deneme').on;
+        if (on && !(await confirmBox('Deneme kaynağı', 'Deneme kaynağı gerçek panelde açılırsa canlı aramada ve (sitede kutu açıksa) sitede <b>örnek fiyatlar</b> görünür. Yalnız siteyi denerken açın, işiniz bitince kapatın.', 'Aç', true))) return;
+        try { await saveAyar({ deneme_on: on }); route(); } catch (e) { toast(e.message, 'err'); }
+      };
+      qsa('[data-delkeys]', main).forEach((b) => b.onclick = async () => {
+        const k = kOf(b.dataset.delkeys);
+        if (!(await confirmBox('Bilgileri sil', `${esc(k.name)} API bilgileri silinsin mi? Bağlantı çalışmaz hâle gelir.`, 'Sil', true))) return;
+        try { await api('baglanti_anahtar', {}, { provider: k.key, sil: true }); route(); } catch (e) { toast(e.message, 'err'); }
+      });
+    }
+    if (sek === 'oteller') {
+      qsa('tr.click', main).forEach((r) => r.onclick = () => go(`#/otel/${r.dataset.id}`));
+      const qi = qs('#otQ', main);
+      if (qi) qi.oninput = () => { const t = normTr(qi.value.trim()); qsa('tr.click', main).forEach((r) => { r.hidden = !!t && !r.dataset.k.includes(t); }); };
+    }
+    if (sek === 'ayar' && ed) {
+      const f = qs('#ayForm', main);
+      f.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const v = { site_currencies: qsa('[data-cur]', f).filter((c) => c.checked).map((c) => c.dataset.cur) };
+        qsa('[name]', f).forEach((el) => { v[el.name] = el.type === 'checkbox' ? el.checked : el.value; });
+        if (v.site_on && !A.site_on && !(await confirmBox('Site kutusu', 'Sitedeki müsaitlik ve fiyat kutusu açılsın mı? Müşteriler fiyat görüp rezervasyon bırakabilecek (ödeme yok; ekip onaylar).', 'Aç'))) return;
+        try { await saveAyar(v); route(); } catch (er) { toast(er.message, 'err'); }
+      });
+    }
+  }
+
   /* ================= OTEL DETAYI ================= */
   async function viewHotel(main, id, p) {
     const days = +(p.days || 31);
@@ -721,7 +1255,7 @@
       <div class="row"><a href="#/">← Rezervasyonlar</a>${h.site_slug ? `<span class="spacer"></span><a href="/oteller/${encodeURIComponent(h.site_slug)}/" target="_blank" rel="noopener">Sitedeki sayfası ↗</a>` : ''}</div>
       ${h.cover ? `<div class="hhead"><div class="cover" style="background-image:url('${esc(encodeURI(h.cover))}')"></div><div class="small muted">${esc(h.region || '')}${h.address ? '<br>' + esc(h.address) : ''}</div></div>` : ''}
       <div class="row"><h1>${esc(h.name)} ${h.stars ? `<span class="muted small">${starStr(h.stars)}</span>` : ''}</h1>${h.active == 1 ? '' : '<span class="badge st-iptal">Pasif</span>'}<span class="spacer"></span>
-        ${can('booking') ? `<a class="btn primary" href="#/grup/yeni?otel=${h.id}">+ Bu otele grup</a>` : ''}${can('cari') ? `<a class="btn" href="#/otel-cari/${h.id}">Otel carisi</a>` : ''}${can('hotel') ? '<button id="editH">Otel bilgileri</button>' : ''}</div>
+        ${can('booking') ? `<a class="btn primary" href="#/grup/yeni?otel=${h.id}">+ Bu otele grup</a><a class="btn" href="#/canli?otel=${h.id}">🔎 Canlı fiyat</a>` : ''}${can('cari') ? `<a class="btn" href="#/otel-cari/${h.id}">Otel carisi</a>` : ''}${can('hotel') ? '<button id="editH">Otel bilgileri</button>' : ''}</div>
       <div class="muted">${esc(h.region || '')}${h.address ? ' · ' + esc(h.address) : ''}${h.email ? ' · ' + esc(h.email) : ''}${h.contacts ? ' · İletişim: ' + esc(h.contacts) : ''}</div>
       ${h.notes ? `<div class="small" style="margin-top:4px;white-space:pre-wrap">${esc(h.notes)}</div>` : ''}
       <div class="filters">
@@ -757,6 +1291,7 @@
         ${h.allotments.map((a) => `<tr><td>${trDate(a.date_from)} – ${trDate(a.date_to)}</td><td class="num">${+a.stop_sale ? '<span class="badge st-iptal">STOP SALE</span>' : a.rooms}</td><td>${+a.stop_sale ? '' : a.release_days !== null && a.release_days !== '' ? a.release_days + ' gün önce' : '—'}</td><td>${esc(a.note || '')}</td><td class="nowrap">${can('hotel') ? `<button class="link" data-ea="${a.id}">Düzenle</button><button class="link" data-da="${a.id}" style="color:var(--err)">Sil</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Kontenjan girilmemiş; doluluk yalnız ayrılan oda olarak gösterilir.</td></tr>'}
       </tbody></table></div>
       ${can('hotel') ? '<div class="actions"><button id="addAl">+ Kontenjan ekle</button><button id="addStop">+ Stop sale ekle</button></div>' : ''}
+      <div id="hLink"></div>
       ${h.history.length ? `<h2>Otel kaydı geçmişi</h2><div class="panel hist">${h.history.map((x) => `<div class="h"><b>${esc(x.user_name || '')}</b> · <span class="muted">${trDT(x.at)}</span> · ${esc(x.summary)}</div>`).join('')}</div>` : ''}`;
 
     qs('#prev', main).onclick = () => nav({ from: addDays(from, -days) });
@@ -778,6 +1313,7 @@
       qsa('[data-ea]', main).forEach((b) => b.onclick = () => allotForm(h, h.allotments.find((r) => r.id == b.dataset.ea), reload));
       qsa('[data-da]', main).forEach((b) => b.onclick = async () => { if (await confirmBox('Kontenjanı sil', 'Bu kontenjan kaydı silinsin mi?', 'Sil', true)) { await api('allotment_delete', {}, { id: b.dataset.da }); reload(); } });
     }
+    hotelLinkSection(qs('#hLink', main), h.id).catch(() => {});
     S.view = { onRemote: (items) => { if (items.some((i) => ['grup', 'otel', 'sozlesme', 'kontenjan'].includes(i.entity))) reload(); } };
   }
 
@@ -1107,7 +1643,7 @@
       ${b.fromTalep ? `<div class="lockbox" style="background:var(--info-bg);border-color:var(--info)">Bu grup <a href="#/talepler?q=${esc(b.fromTalep.id)}">${esc(b.fromTalep.name)} talebinden</a> açılıyor. Müşteri bilgisi ve mesaj notlara kondu; otel, acente ve odaları seçip kaydedin.</div>` : ''}
       <div class="row"><h1>${isNew ? 'Yeni grup' : `Grup ${esc(b.code || '#' + b.id)}`}</h1>${isNew ? '' : statusBadge(b.status)}${+b.deleted ? '<span class="badge st-iptal">Silinmiş</span>' : ''}</div>
       ${!isNew ? `<div class="small muted">Açan: ${esc(b.created_by_name || (b.created_by ? '—' : 'Örnek veri'))} ${trDT(b.created_at)} · Son değişiklik: ${esc(b.updated_by_name || (b.updated_by ? '—' : 'Örnek veri'))} ${trDT(b.updated_at)}${b.prev ? ` · <a href="#/grup/${b.prev.id}">${esc(b.prev.agency_name)} grubundan devralındı</a>` : ''}${b.next ? ` · <a href="#/grup/${b.next.id}">${esc(b.next.agency_name)} acentesine devredildi</a>` : ''}</div>` : ''}
-      <div id="remoteBanner"></div>
+      <div id="remoteBanner"></div><div id="extBox"></div>
       ${!isNew && !+b.deleted ? '<div id="quickSec"></div>' : ''}
       <div class="bk-layout" style="margin-top:12px">
         <form id="bf" autocomplete="off">
@@ -1484,9 +2020,18 @@
     form.addEventListener('submit', (e) => { e.preventDefault(); save(); });
     const bc = qs('#btnConf', main); if (bc) bc.onclick = () => { form.status.value = 'konfirme'; save({ status: 'konfirme' }); };
     const bx = qs('#btnCancel', main); if (bx) bx.onclick = async () => {
-      const r = await modal('Grubu iptal et', `<label class="f">İptal nedeni ve ön ödeme ne olacak?<textarea name="reason" placeholder="ör. Acente iptal etti, 1.500 EUR ön ödeme iade edilecek"></textarea></label><p class="small muted">Odalar kontenjana geri döner. Kayıt silinmez, tarihçede kalır.</p>`, { ok: 'İptal et', danger: true });
+      const openExt = (b._ext || []).filter((x) => ['onayli', 'bekliyor', 'iptal_hata'].includes(x.state));
+      const r = await modal('Grubu iptal et', `<label class="f">İptal nedeni ve ön ödeme ne olacak?<textarea name="reason" placeholder="ör. Acente iptal etti, 1.500 EUR ön ödeme iade edilecek"></textarea></label><p class="small muted">Odalar kontenjana geri döner. Kayıt silinmez, tarihçede kalır.</p>
+        ${openExt.length ? `<label class="chk" style="margin-top:8px"><input type="checkbox" name="ext" checked> Otelin sisteminde de iptal et (${openExt.map((x) => esc(x.provider_name + (x.ext_id ? ' · ' + x.ext_id : ''))).join(', ')})</label>
+          ${openExt.some((x) => x.free_cancel_until) ? `<p class="small" style="color:var(--warn)">Ücretsiz iptal süresi: ${openExt.map((x) => esc(x.free_cancel_until || '—')).join(', ')}. Sonrasında otel ceza keser.</p>` : ''}` : ''}`, { ok: 'İptal et', danger: true });
       if (!r) return;
-      try { await api('booking_cancel', {}, { id: b.id, reason: r.reason, version: b.version }); S.dirty = false; toast('Grup iptal edildi.', 'ok'); route(); } catch (e) { toast(e.message, 'err'); }
+      try {
+        await api('booking_cancel', {}, { id: b.id, reason: r.reason, version: b.version }); S.dirty = false; toast('Grup iptal edildi.', 'ok');
+        if (r.ext) for (const x of openExt) {
+          try { await api('ext_iptal', {}, { id: x.id }); toast(`${x.provider_name}: otelin sisteminde de iptal edildi.`, 'ok'); } catch (e) { toast(e.message, 'err'); }
+        }
+        route();
+      } catch (e) { toast(e.message, 'err'); }
     };
     const bt = qs('#btnTransfer', main); if (bt) bt.onclick = async () => {
       const r = await modal('Başka acenteye devret', `<p class="small">Aynı odalar yeni acenteye verilir: bu grup "İptal (devredildi)" olur, yeni acente için kopyası açılır. Yeni gruba sıradaki LUX kodu verilir (voucher farklıysa düzeltin). Yeni grubun satış fiyatını kontrol edin.</p>
@@ -1509,6 +2054,7 @@
     };
 
     if (isNew && b.hotel_id) await fillFromContract(true);
+    if (!isNew) bookingExtBox(qs('#extBox', main), b).catch(() => {});
     await runCalc();
     S.dirty = false;
     S.view = { onRemote: (items) => {
