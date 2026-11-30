@@ -114,6 +114,11 @@ try {
                 if ($to <= $from || nights_between($from, $to) > 120) throw new ApiError('En fazla 120 günlük aralık seçilebilir.');
                 $firma = ($_GET['firma'] ?? '') === 'yok' ? -1 : ((int)($_GET['firma'] ?? 0) ?: null);
                 out(['rows' => operasyon_liste($from, $to, (string)($_GET['q'] ?? ''), $firma), 'from' => $from, 'to' => $to]);
+            case 'transferler':
+                $from = clean_date($_GET['from'] ?? '') ?: date('Y-m-d');
+                $to = clean_date($_GET['to'] ?? '') ?: date_add_days($from, 7);
+                if ($to <= $from || nights_between($from, $to) > 370) throw new ApiError('En fazla 1 yıllık aralık seçilebilir.');
+                out(transfer_liste($from, $to, (string)($_GET['q'] ?? ''), (string)($_GET['durum'] ?? '')) + ['from' => $from, 'to' => $to]);
             case 'otobus_firmalar':
                 $from = clean_date($_GET['from'] ?? '') ?: date('Y-m-01');
                 $to = clean_date($_GET['to'] ?? '') ?: date('Y-m-01', strtotime('+1 month'));

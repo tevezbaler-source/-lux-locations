@@ -49,6 +49,51 @@ function operasyon_liste(string $from, string $to, string $ara = '', ?int $firma
     return $rows;
 }
 
+/* ---------------- Rezervasyonlar → Transfer sekmesi ---------------- */
+
+/** Hizmet transfer mi (adı ya da açıklamasında "transfer" geçer). */
+function is_transfer_service(?string $kind, ?string $desc = null): bool {
+    return (bool)preg_match('/transfer/iu', (string)$kind . ' ' . (string)$desc);
+}
+
+/** [from, to) arasındaki grup transferleri (otel + transfer satışları): günü, firması, uçuşu, alış/satışı. Toplamlar dövize göre. */
+function transfer_liste(string $from, string $to, string $ara = '', string $durum = ''): array {
+    $rows = array_values(array_filter(operasyon_liste($from, $to, $ara), fn($r) => $r['src'] === 'grup' && is_transfer_service($r['kind'], $r['description'])));
+    $price = [];
+    if ($rows) {
+        $ids = array_map(fn($r) => (int)$r['id'], $rows);
+        foreach (q_all('SELECT id, buy, sell FROM booking_services WHERE id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')', $ids) as $x) $price[(int)$x['id']] = $x;
+    }
+    $T = ['count' => 0, 'groups' => 0, 'pax' => 0, 'unassigned' => 0, 'unplanned' => 0, 'conflicts' => 0, 'buy' => [], 'sell' => [], 'profit' => []];
+    $groups = [];
+    $out = [];
+    foreach ($rows as $r) {
+        $p = $price[(int)$r['id']] ?? ['buy' => null, 'sell' => null];
+        $r['buy'] = $p['buy'] === null ? null : (float)$p['buy'];
+        $r['sell'] = $p['sell'] === null ? null : (float)$p['sell'];
+        $r['unassigned'] = empty($r['bus_firm_id']);
+        // Yön: giriş günündeki transfer geliş, çıkış günündeki dönüş
+        $r['dir'] = $r['day'] === $r['check_in'] ? 'in' : ($r['day'] === $r['check_out'] ? 'out' : '');
+        $r['flight'] = $r['dir'] === 'in' ? $r['arrival_info'] : ($r['dir'] === 'out' ? $r['departure_info'] : null);
+        if ($durum === 'firmasiz' && !$r['unassigned']) continue;
+        if ($durum === 'plansiz' && $r['planned'] && $r['service_time']) continue;
+        $T['count']++;
+        $groups[(int)$r['booking_id']] = true;
+        $T['pax'] += (int)($r['pax'] ?: $r['guests']);
+        if ($r['unassigned']) $T['unassigned']++;
+        if (!$r['planned'] || !$r['service_time']) $T['unplanned']++;
+        if ($r['conflicts']) $T['conflicts']++;
+        $c = $r['currency'] ?: 'EUR';
+        if ($r['buy'] !== null) $T['buy'][$c] = ($T['buy'][$c] ?? 0) + $r['buy'];
+        if ($r['sell'] !== null) $T['sell'][$c] = ($T['sell'][$c] ?? 0) + $r['sell'];
+        if ($r['buy'] !== null || $r['sell'] !== null) $T['profit'][$c] = ($T['profit'][$c] ?? 0) + ($r['sell'] ?? 0) - ($r['buy'] ?? 0);
+        $out[] = $r;
+    }
+    $T['groups'] = count($groups);
+    foreach (['buy', 'sell', 'profit'] as $k) $T[$k] = array_map(fn($v) => round($v, 2), $T[$k]);
+    return ['rows' => $out, 'total' => $T];
+}
+
 /** Tek hizmetin plan bilgisini kaydeder (fiyatlara dokunmaz; konfirme grupta da yapılabilir). */
 function operasyon_kaydet(array $in): array {
     need('booking');

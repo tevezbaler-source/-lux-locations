@@ -737,10 +737,11 @@ function hotels_grid(string $from, string $to, string $search = '', string $regi
             foreach ($books as $b) if (str_contains(norm_name((string)$b['agency_name']), $s) || str_contains(norm_name((string)$b['code']), $s)) $hit = true;
             if (!$hit) continue;
         }
-        $sum = ['groups' => 0, 'cancelled' => 0, 'buy_eur' => 0.0, 'sell_eur' => 0.0, 'profit_eur' => 0.0, 'profit_usd' => 0.0, 'profit_try' => 0.0, 'unknown' => 0, 'errors' => 0, 'pending' => 0];
+        $sum = ['groups' => 0, 'cancelled' => 0, 'transfers' => 0, 'transfer_nofirm' => 0, 'buy_eur' => 0.0, 'sell_eur' => 0.0, 'profit_eur' => 0.0, 'profit_usd' => 0.0, 'profit_try' => 0.0, 'unknown' => 0, 'errors' => 0, 'pending' => 0];
         foreach ($books as $b) {
             if ($b['status'] === 'iptal') { $sum['cancelled']++; continue; }
             $sum['groups']++;
+            foreach (($b['services'] ?? []) as $sv) if (is_transfer_service($sv['kind'], $sv['description'])) { $sum['transfers']++; if (empty($sv['bus_firm_id'])) $sum['transfer_nofirm']++; }
             if (in_array($b['status'], ['teklif', 'opsiyon'], true)) $sum['pending']++;
             if ($b['calc']['has_error']) $sum['errors']++;
             if ($b['calc']['profit_eur'] === null) { $sum['unknown']++; continue; }
