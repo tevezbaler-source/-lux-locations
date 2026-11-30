@@ -21,6 +21,7 @@ require __DIR__ . '/lib/portal.php';
 require __DIR__ . '/lib/otobus.php';
 require __DIR__ . '/lib/tekne.php';
 require __DIR__ . '/lib/fatura.php';
+require __DIR__ . '/lib/bekleyen.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -114,6 +115,8 @@ try {
                 if ($to <= $from || nights_between($from, $to) > 120) throw new ApiError('En fazla 120 günlük aralık seçilebilir.');
                 $firma = ($_GET['firma'] ?? '') === 'yok' ? -1 : ((int)($_GET['firma'] ?? 0) ?: null);
                 out(['rows' => operasyon_liste($from, $to, (string)($_GET['q'] ?? ''), $firma), 'from' => $from, 'to' => $to]);
+            case 'bekleyenler':
+                out(bekleyenler((int)($_GET['gun'] ?? 14)));
             case 'transferler':
                 $from = clean_date($_GET['from'] ?? '') ?: date('Y-m-d');
                 $to = clean_date($_GET['to'] ?? '') ?: date_add_days($from, 7);
@@ -421,6 +424,8 @@ try {
             out(otel_odeme_kaydet($in));
         case 'otel_odeme_sil':
             out(otel_odeme_sil((int)($in['id'] ?? 0)));
+        case 'voucher_isaret':
+            out(voucher_isaretle($in));
         case 'operasyon_kaydet':
             out(operasyon_kaydet($in));
         case 'otobus_firma_kaydet':

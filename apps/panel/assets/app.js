@@ -252,7 +252,7 @@
     const cr = parseHash().params.tur;
     const tabs = [
       can('talep') ? ['#/talepler', 'Talepler', '📨', cur === 'talepler'] : ['#/operasyon', 'Operasyon', '🗓', cur === 'operasyon'],
-      ['#/', 'Rezervasyon', '🏨', ['', 'otel', 'grup', 'transferler'].includes(cur) && parseHash().parts[1] !== 'yeni'],
+      ['#/', 'Rezervasyon', '🏨', ['', 'otel', 'grup', 'transferler', 'bekleyenler'].includes(cur) && parseHash().parts[1] !== 'yeni'],
       can('booking') ? ['#/grup/yeni', 'Yeni grup', '＋', cur === 'grup' && parseHash().parts[1] === 'yeni', 'plus'] : null,
       (can('report') || can('booking')) ? ['#/raporlar?tur=giris', 'Raporlar', '📊', cur === 'raporlar'] : ['#/notlar', 'Notlar', '📝', cur === 'notlar'],
     ].filter(Boolean);
@@ -307,7 +307,7 @@
   function shell() {
     document.body.classList.toggle('egitim', S.egitim);
     const cur = parseHash().parts[0] || '';
-    const navCur = cur === 'otel' || cur === 'grup' || cur === 'transferler' ? '' : cur === 'acente' ? 'acenteler' : cur === 'odeme' || cur === 'otel-cari' ? 'odemeler' : cur === 'otobus-cari' ? 'otobus' : cur === 'tekne-cari' || cur === 'tekne-rez' ? 'tekneler' : cur;
+    const navCur = cur === 'otel' || cur === 'grup' || cur === 'transferler' || cur === 'bekleyenler' ? '' : cur === 'acente' ? 'acenteler' : cur === 'odeme' || cur === 'otel-cari' ? 'odemeler' : cur === 'otobus-cari' ? 'otobus' : cur === 'tekne-cari' || cur === 'tekne-rez' ? 'tekneler' : cur;
     $app.innerHTML = `
       <header class="top">
         <a class="brand" href="#/">Lux Locations · Otel Paneli</a>
@@ -392,6 +392,7 @@
         case 'kontenjan': return await viewKontenjan(main, params);
         case 'operasyon': return await viewOperasyon(main, params);
         case 'transferler': return await viewTransfers(main, params);
+        case 'bekleyenler': return await viewPending(main, params);
         case 'otobus': return parts[1] ? await viewBusFirm(main, +parts[1], params) : await viewBusFirms(main, params);
         case 'tekneler': return parts[1] ? await viewBoatFirm(main, +parts[1], params) : await viewBoatFirms(main, params);
         case 'tekne-rez': return parts[1] ? await viewBoatBooking(main, parts[1], params) : await viewBoatBookings(main, params);
@@ -492,7 +493,7 @@
   /* Rezervasyonlar sayfası sekmeleri: Otel (otel kartları) ve Transfer (grupların transferleri) */
   function resTabs(cur, from, to) {
     const q = from && to ? `?from=${from}&to=${to}` : '';
-    return `<div class="quick rtabs" style="margin:2px 0 12px"><a class="btn ${cur === 'otel' ? 'primary' : ''}" href="#/${q}">🏨 Otel</a><a class="btn ${cur === 'transfer' ? 'primary' : ''}" href="#/transferler${q}">🚐 Transfer</a></div>`;
+    return `<div class="quick rtabs" style="margin:2px 0 12px"><a class="btn ${cur === 'otel' ? 'primary' : ''}" href="#/${q}">🏨 Otel</a><a class="btn ${cur === 'transfer' ? 'primary' : ''}" href="#/transferler${q}">🚐 Transfer</a><a class="btn ${cur === 'bekleyen' ? 'primary' : ''}" href="#/bekleyenler">⏳ Bekleyenler</a></div>`;
   }
 
   async function viewTransfers(main, p) {
@@ -548,6 +549,68 @@
     qs('#tD', main).onchange = (e) => set({ durum: e.target.value });
     qs('#tQ', main).onkeydown = (e) => { if (e.key === 'Enter') set({ q: e.target.value.trim() }); };
     S.view = { onRemote: () => viewTransfers(main, p) };
+  }
+
+  /* Rezervasyonlar → Bekleyenler: takip edilmesi gereken her şey tek ekranda */
+  async function viewPending(main, p) {
+    const gun = +(p.gun || 14);
+    main.innerHTML = resTabs('bekleyen') + '<div class="muted">Bekleyenler hazırlanıyor…</div>';
+    const d = await api('bekleyenler', { gun });
+    const X = d.sections, C = d.counts;
+    const dd = (x) => trDate(x).slice(0, 5);
+    const left = (day) => { const n = Math.round((new Date(day + 'T00:00:00') - new Date(d.today + 'T00:00:00')) / 864e5); return n < 0 ? `<b style="color:var(--err)">${-n} gün geçti</b>` : n === 0 ? '<b style="color:var(--err)">bugün</b>' : n === 1 ? '<b style="color:var(--warn)">yarın</b>' : n + ' gün sonra'; };
+    const curs = (o) => Object.entries(o || {}).map(([c, v]) => money0(v, c)).join(' + ') || '—';
+    const grp = (x, extra) => `<a class="rcard" href="#/grup/${x.id}">
+        <div class="row" style="gap:6px"><b>${esc(x.code || '#' + x.id)}</b>${statusBadge(x.status)}<span class="spacer"></span><span class="small muted">${dd(x.check_in)} – ${dd(x.check_out)}</span></div>
+        <div>${esc(x.hotel || '')} · <span class="muted">${esc(x.agency || '—')}</span></div>
+        <div class="small muted">${x.rooms ? x.rooms + ' oda · ' : ''}${+x.guests ? x.guests + ' misafir' : 'isim listesi yok'}</div>
+        ${extra ? `<div class="small" style="margin-top:4px">${extra}</div>` : ''}</a>`;
+    const job = (j, link, title, who, extra) => `<a class="rcard" href="${esc(link)}">
+        <div class="row" style="gap:6px"><b>${dd(j.day)} ${esc(j.time || '--:--')}</b><b>${esc(title)}</b>${statusBadge(j.status)}<span class="spacer"></span>${j.people ? `<span class="small muted">${j.people} kişi</span>` : ''}</div>
+        <div>${esc(j.kind)}${j.description ? ' · ' + esc(j.description) : ''}</div><div class="small muted">${esc(who || '')}</div>
+        <div class="row" style="gap:4px;margin-top:4px"><span class="flag err">${esc(j.eksik)}</span>${extra || ''}</div></a>`;
+    const SEC = [
+      ['konfirme', '⏳ Acente konfirmesi bekleyen', 'Teklif ya da opsiyondaki gruplar, opsiyon tarihine göre. Acenteden cevap alın; opsiyon geçtiyse oteli de arayın.',
+        (r) => r.map((x) => grp(x, x.option_until ? `Opsiyon ${trDate(x.option_until)} · ${left(x.option_until)}` : '<span class="muted">Opsiyon tarihi yok</span> · giriş ' + left(x.check_in))).join('')],
+      ['otel_konf', '🏨 Otel konfirme numarası gelmeyen', 'Konfirme gruplar; otelden konfirme numarası yazılmamış.',
+        (r) => r.map((x) => grp(x, `Giriş ${left(x.check_in)} · ${x.mail_at ? 'otele e-posta gitti ' + trDT(x.mail_at) : '<b style="color:var(--err)">otele e-posta gitmedi</b>'}`)).join('')],
+      ['rooming', '📝 Rooming list eksik', 'Girişe 3 gün ya da daha az kalmış, misafir isimleri girilmemiş gruplar.',
+        (r) => r.map((x) => grp(x, 'Giriş ' + left(x.check_in))).join('')],
+      ['voucher', '🎫 Voucher gönderilmemiş', `${gun} gün içinde girişi olan konfirme gruplar. Voucher PDF / paylaş yapılınca ya da "Gönderildi" ile listeden düşer.`,
+        (r) => r.map((x) => `<div style="position:relative">${grp(x, 'Giriş ' + left(x.check_in))}${can('booking') ? `<button class="vsent" data-id="${x.id}" style="position:absolute;right:10px;bottom:10px" title="Voucher başka yoldan gönderildiyse">✓ Gönderildi</button>` : ''}</div>`).join('')],
+      ['otobus', '🚐 Transfer / otobüs eksikleri', `${gun} gün içindeki işler: firması, şoförü ya da saati eksik olanlar.`,
+        (r) => r.map((j) => job(j, '#/grup/' + j.booking_id, j.code || '#' + j.booking_id, [j.hotel, j.agency, j.firm].filter(Boolean).join(' · '))).join('')],
+      ['tekne', '⛵ Tekne eksikleri', `${gun} gün içindeki tekne işleri: firması, teknesi, kaptanı ya da saati eksik olanlar.`,
+        (r) => r.map((j) => job(j, j.link, j.title, [j.who, j.firm, j.boat].filter(Boolean).join(' · '))).join('')],
+      d.talep ? ['talep', '📨 Cevapsız talepler', 'Siteden gelmiş, 24 saattir "Yeni" duran ve cevap e-postası gitmemiş talepler.',
+        (r) => r.map((t) => `<a class="rcard" href="#/talepler?q=${esc(t.id)}"><div class="row" style="gap:6px"><b>${esc(t.name || '—')}</b><span class="small">${esc(t.category || '')}</span><span class="spacer"></span><b style="color:${t.hours > 48 ? 'var(--err)' : 'var(--warn)'}">${t.hours} saat</b></div>
+          <div class="small muted">${esc([t.email, t.phone].filter(Boolean).join(' · '))}</div><div class="small">Geldi ${esc(t.at)}${t.travel_date ? ' · seyahat ' + esc(t.travel_date) : ''}</div></a>`).join('')] : null,
+      d.cari ? ['tahsilat', '💶 Tahsilat bekleyen', 'Acentelerin girişi geçmiş satışlarından ödenmeyen kısım, en eski borca göre. Ödemeler en eski satıştan düşülür.',
+        (r) => r.map((a) => `<a class="rcard" href="#/acente/${a.agency_id}"><div class="row" style="gap:6px"><b>${esc(a.agency)}</b><span class="spacer"></span><b style="color:var(--err)">${curs(a.due)}</b></div>
+          <div class="small">En eski borç ${trDate(a.oldest)} · <b>${a.days} gün</b>${a.last_payment ? ' · son ödeme ' + trDate(a.last_payment) : ' · hiç ödeme yok'}</div>
+          <div class="small muted">${esc(a.groups.slice(0, 6).join(', '))}${a.groups.length > 6 ? ` +${a.groups.length - 6}` : ''}${a.terms ? ' · vade: ' + esc(a.terms) : ''}</div></a>`).join('')] : null,
+      d.cari ? ['otel_odeme', '🏦 Otele ödeme bekleyen', 'Konaklaması bitmiş alışlardan otele henüz ödenmeyen kısım (otel carisi, vadesi gelen).',
+        (r) => r.map((h) => `<a class="rcard" href="#/otel-cari/${h.hotel_id}"><div class="row" style="gap:6px"><b>${esc(h.hotel)}</b><span class="spacer"></span><b style="color:var(--err)">${curs(h.due)}</b></div>
+          <div class="small muted">${h.last_payment ? 'Son ödeme ' + trDate(h.last_payment) : 'Hiç ödeme girilmedi'}</div></a>`).join('')] : null,
+      d.cari ? ['edm', '🧾 EDM faturası kesilmemiş', 'Konaklaması bitmiş, Faturalar sayfasında resmî (EDM) fatura numarası yazılmamış gruplar.',
+        (r) => r.map((x) => grp(x, `Çıkış ${trDate(x.check_out)} · ${x.ic_fatura ? 'iç fatura ' + esc(x.ic_fatura) + ' var' : 'iç fatura da yok'}`)).join('')] : null,
+    ].filter(Boolean);
+    const total = SEC.reduce((a, [k]) => a + (C[k] || 0), 0);
+    main.innerHTML = resTabs('bekleyen') + `
+      <div class="row"><h1>Rezervasyonlar <span class="small muted" style="font-weight:400">· bekleyenler</span></h1><span class="spacer"></span>
+        <label class="f" style="margin:0">İleriye bakış<select id="bGun">${[7, 14, 30].map((n) => `<option value="${n}" ${n === d.gun ? 'selected' : ''}>${n} gün</option>`).join('')}</select></label></div>
+      <div class="small muted">Bugün takip edilmesi gerekenler. ${total ? `Toplam <b>${total}</b> iş bekliyor.` : 'Bekleyen iş yok.'} Satıra tıklayınca ilgili grup, acente ya da otel açılır.</div>
+      ${d.errors.length ? `<div class="banner">Bazı bölümler yüklenemedi: ${esc(d.errors.join(', '))}. Sayfayı yenileyin.</div>` : ''}
+      <div class="totals" style="margin-top:10px">${SEC.map(([k, t]) => `<a class="card" href="#b-${k}" data-jump="${k}" style="color:inherit;text-decoration:none"><div class="l">${t}</div><div class="v" style="${C[k] ? 'color:var(--err)' : 'color:var(--ok, #2e7d4f)'}">${C[k] ?? '—'}</div></a>`).join('')}</div>
+      ${SEC.map(([k, t, info, fn]) => `<h2 id="b-${k}">${t} <span class="small muted">· ${C[k] ?? '—'}</span></h2><div class="small muted" style="margin:-4px 0 8px">${info}</div>
+        ${(X[k] || []).length ? `<div class="rcards">${fn(X[k])}</div>` : `<div class="small" style="color:var(--ok, #2e7d4f);margin-bottom:10px">✓ Bekleyen yok.</div>`}`).join('')}`;
+    qs('#bGun', main).onchange = (e) => go('#/bekleyenler?gun=' + e.target.value);
+    qsa('[data-jump]', main).forEach((a) => a.onclick = (e) => { e.preventDefault(); const h = qs('#b-' + a.dataset.jump, main); if (h) h.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+    qsa('.vsent', main).forEach((b) => b.onclick = async (e) => {
+      e.preventDefault(); e.stopPropagation();
+      try { await api('voucher_isaret', {}, { id: +b.dataset.id, how: 'elle' }); toast('Voucher gönderildi olarak işaretlendi.', 'ok'); viewPending(main, p); } catch (er) { toast(er.message, 'err'); }
+    });
+    S.view = { onRemote: () => viewPending(main, p) };
   }
 
   function hotelCard(h) {
@@ -750,7 +813,12 @@
   /* ---------- Misafir listesi ve belgeler (voucher, otel talep fişi) ---------- */
   /* ---------- Grup sayfasının üstünde hızlı işlemler: otele oda talebi, konfirme, voucher, fatura ---------- */
   const fileCode = (b) => String(b.code || 'grup' + b.id).replace(/[^A-Za-z0-9-]/g, '');
-  const pdfOf = (url, name) => { if (window.LXPDF) window.LXPDF.fromUrl(url, name); else window.open(url, '_blank'); };
+  const pdfOf = (url, name) => {
+    // Voucher PDF / paylaş yapılınca grup "voucher gönderildi" sayılır (Bekleyenler listesinden düşer)
+    const vm = /tip=voucher&id=(\d+)/.exec(url || '');
+    if (vm && can('booking')) api('voucher_isaret', {}, { id: +vm[1], how: 'pdf' }).catch(() => {});
+    if (window.LXPDF) window.LXPDF.fromUrl(url, name); else window.open(url, '_blank');
+  };
   function quickFlow(el, b, main) {
     if (!el) return;
     const sent = (b.mail_log || []).find((l) => +l.ok);
