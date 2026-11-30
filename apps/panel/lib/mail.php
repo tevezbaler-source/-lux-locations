@@ -1,13 +1,18 @@
 <?php
-// E-posta gönderimi (SMTP, STARTTLS + AUTH LOGIN). Microsoft 365: smtp.office365.com:587.
-// Ayarlar yöneticinin panelden girdiği data/eposta.php dosyasında; şifre tarayıcıya hiç geri gönderilmez.
+// E-posta gönderimi. İki yol:
+//  - 'graph' (önerilen): Microsoft 365 OAuth, şifresiz (lib/m365.php). Hesap şifresi değişse de gönderim etkilenmez.
+//  - 'smtp': eski yol, STARTTLS + AUTH LOGIN (smtp.office365.com:587). Microsoft şifreli SMTP'yi kapatınca çalışmaz.
+// Ayarlar yöneticinin panelden girdiği data/eposta.php dosyasında; şifre ve gizli anahtar tarayıcıya hiç geri gönderilmez.
 if (!defined('LX_PANEL')) { http_response_code(403); exit; }
+require_once __DIR__ . '/m365.php';
 
 function mail_settings_file(): string { return dirname(__DIR__) . '/data/eposta.php'; }
+function mail_token_file(): string { return dirname(__DIR__) . '/data/m365-jeton.php'; }
 
 /** config.php 'smtp' => [...] varsa önceliklidir; yoksa panelden girilen ayar. */
 function mail_settings(): array {
-    $def = ['host' => 'smtp.office365.com', 'port' => 587, 'user' => '', 'pass' => '', 'from_name' => 'LUX LOCATIONS', 'cc' => ''];
+    $def = ['method' => 'smtp', 'host' => 'smtp.office365.com', 'port' => 587, 'user' => '', 'pass' => '', 'from_name' => 'LUX LOCATIONS', 'cc' => '',
+        'tenant' => '', 'client_id' => '', 'secret' => '', 'secret_expires' => ''];
     $c = lx_config()['smtp'] ?? null;
     if (is_array($c) && !empty($c['user'])) return $c + $def;
     $f = mail_settings_file();
@@ -15,11 +20,23 @@ function mail_settings(): array {
     return (is_array($s) ? $s : []) + $def;
 }
 
-/** Tarayıcıya giden hâli: şifre yok, yalnız girilmiş mi. */
+/** Microsoft 365 OAuth (Graph) bilgileri tam mı. */
+function mail_graph_ready(array $s): bool { return $s['user'] !== '' && $s['tenant'] !== '' && $s['client_id'] !== '' && $s['secret'] !== ''; }
+
+function mail_ready(array $s): bool { return $s['method'] === 'graph' ? mail_graph_ready($s) : ($s['user'] !== '' && $s['pass'] !== ''); }
+
+/** Gizli anahtarın bitmesine kalan gün (tarih girilmemişse null). */
+function mail_secret_days(array $s): ?int {
+    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)$s['secret_expires'])) return null;
+    return (int)floor((strtotime($s['secret_expires'] . ' 23:59:59') - time()) / 86400);
+}
+
+/** Tarayıcıya giden hâli: şifre/gizli anahtar yok, yalnız girilmiş mi. */
 function mail_settings_public(): array {
     $s = mail_settings();
-    return ['host' => $s['host'], 'port' => (int)$s['port'], 'user' => $s['user'], 'from_name' => $s['from_name'], 'cc' => $s['cc'],
-        'has_pass' => $s['pass'] !== '', 'ready' => $s['user'] !== '' && $s['pass'] !== ''];
+    return ['method' => $s['method'], 'host' => $s['host'], 'port' => (int)$s['port'], 'user' => $s['user'], 'from_name' => $s['from_name'], 'cc' => $s['cc'],
+        'tenant' => $s['tenant'], 'client_id' => $s['client_id'], 'secret_expires' => $s['secret_expires'], 'secret_days' => mail_secret_days($s),
+        'has_pass' => $s['pass'] !== '', 'has_secret' => $s['secret'] !== '', 'ready' => mail_ready($s)];
 }
 
 function mail_settings_save(array $in): array {
@@ -32,13 +49,29 @@ function mail_settings_save(array $in): array {
     $port = (int)($in['port'] ?? 587) ?: 587;
     $cc = mail_addr_list((string)($in['cc'] ?? ''), 'Kopya (CC)');
     $pass = (string)($in['pass'] ?? '');
-    $s = ['host' => $host, 'port' => $port, 'user' => $user, 'pass' => $pass !== '' ? $pass : ($user === $old['user'] ? $old['pass'] : ''),
-        'from_name' => clean_str($in['from_name'] ?? 'LUX LOCATIONS', 80) ?: 'LUX LOCATIONS', 'cc' => implode(', ', $cc), 'at' => now()];
+    $method = ($in['method'] ?? $old['method']) === 'graph' ? 'graph' : 'smtp';
+    $guid = '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i';
+    $tenant = trim((string)($in['tenant'] ?? $old['tenant']));
+    $client = trim((string)($in['client_id'] ?? $old['client_id']));
+    if ($tenant !== '' && !preg_match($guid, $tenant) && !preg_match('/^[a-z0-9\-]+(\.[a-z0-9\-]+)+$/i', $tenant)) throw new ApiError('Dizin (tenant) kimliği hatalı. Entra\'daki "Directory (tenant) ID" değerini yapıştırın.');
+    if ($client !== '' && !preg_match($guid, $client)) throw new ApiError('Uygulama (client) kimliği hatalı. Entra\'daki "Application (client) ID" değerini yapıştırın.');
+    $secret = trim((string)($in['secret'] ?? ''));
+    if ($secret !== '' && preg_match($guid, $secret)) throw new ApiError('Bu, gizli anahtarın kimliği (Secret ID). Onun yerine "Value" sütunundaki değeri yapıştırın.');
+    $exp = trim((string)($in['secret_expires'] ?? $old['secret_expires']));
+    if ($exp !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $exp)) throw new ApiError('Bitiş tarihi hatalı.');
+    $same = $user === $old['user'];
+    $s = ['method' => $method, 'host' => $host, 'port' => $port, 'user' => $user, 'pass' => $pass !== '' ? $pass : ($same ? $old['pass'] : ''),
+        'from_name' => clean_str($in['from_name'] ?? 'LUX LOCATIONS', 80) ?: 'LUX LOCATIONS', 'cc' => implode(', ', $cc),
+        'tenant' => $tenant, 'client_id' => $client, 'secret' => $secret !== '' ? $secret : ($client === $old['client_id'] ? $old['secret'] : ''),
+        'secret_expires' => $exp, 'at' => now()];
+    if ($method === 'graph' && !empty($in['clear_pass'])) $s['pass'] = ''; // şifre artık kullanılmıyor; değişeceği için saklamaya gerek yok
+    if ($method === 'graph' && !mail_graph_ready($s)) throw new ApiError('Microsoft 365 (OAuth) için gönderen adres, dizin kimliği, uygulama kimliği ve gizli anahtarın hepsi gerekli.');
     $f = mail_settings_file();
     if (!is_dir(dirname($f))) @mkdir(dirname($f), 0775, true);
-    file_put_contents($f, "<?php\n// Panelden girilen e-posta (SMTP) ayarı. Paylaşmayın.\nreturn " . var_export($s, true) . ";\n", LOCK_EX);
+    file_put_contents($f, "<?php\n// Panelden girilen e-posta ayarı (Microsoft 365 OAuth / SMTP). Paylaşmayın.\nreturn " . var_export($s, true) . ";\n", LOCK_EX);
     @chmod($f, 0600);
-    audit('ayar', null, 'eposta', "E-posta ayarı kaydedildi: $user" . ($pass !== '' ? ' (şifre girildi)' : ''), null, null, db_main());
+    @unlink(mail_token_file()); // yeni bilgilerle yeni jeton alınsın
+    audit('ayar', null, 'eposta', "E-posta ayarı kaydedildi ($method): $user" . ($pass !== '' ? ' (şifre girildi)' : '') . ($secret !== '' ? ' (gizli anahtar girildi)' : ''), null, null, db_main());
     return mail_settings_public();
 }
 
@@ -60,6 +93,12 @@ function mail_hdr(string $s): string { return preg_match('/[^\x20-\x7e]/', $s) ?
  */
 function mail_send(array $to, array $cc, string $subject, string $html, string $text, ?string $replyTo = null): void {
     $s = mail_settings();
+    if ($s['method'] === 'graph') {
+        if (!mail_graph_ready($s)) throw new ApiError('E-posta ayarı eksik. Kullanıcılar sayfasındaki "E-posta gönderimi" bölümünde Microsoft 365 bilgilerini girin.');
+        try { m365_send($s, $s['user'], $to, $cc, $subject, $html, $text, $replyTo, mail_token_file()); }
+        catch (RuntimeException $e) { throw new ApiError($e->getMessage()); }
+        return;
+    }
     if ($s['user'] === '' || $s['pass'] === '') throw new ApiError('E-posta ayarı yapılmamış. Kullanıcılar sayfasındaki "E-posta gönderimi" bölümünden gönderen adresi ve şifresini girin.');
     if (!$to) throw new ApiError('Alıcı adresi yok.');
     $from = $s['user'];

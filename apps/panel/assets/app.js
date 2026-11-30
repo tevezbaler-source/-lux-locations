@@ -3352,23 +3352,56 @@
     // E-posta gönderimi (otel fişleri) ayarı
     const mail = await api('mail_settings').catch(() => null);
     if (mail) {
+      const g = mail.method === 'graph';
+      const expWarn = mail.secret_days == null ? '' : mail.secret_days < 0
+        ? `<span class="badge neg">Gizli anahtarın süresi doldu (${esc(mail.secret_expires)}). Mail gitmez; yeni anahtar girin.</span>`
+        : mail.secret_days <= 30 ? `<span class="badge neg">Gizli anahtar ${mail.secret_days} gün sonra bitiyor (${esc(mail.secret_expires)}). Yenisini girin.</span>` : '';
       main.insertAdjacentHTML('beforeend', `<h2>E-posta gönderimi</h2>
         <form class="panel" id="mailF" style="max-width:640px">
-          <div class="small muted" style="margin-bottom:8px">Otel rezervasyon fişleri bu adresten gider, otelin cevabı da bu adrese gelir. Microsoft 365 için sunucu smtp.office365.com, port 587. Bu bölümü yalnız yöneticiler görür; şifre güvenlik için ekranda gösterilmez.</div>
+          <div class="small muted" style="margin-bottom:8px">Otel rezervasyon fişleri ve site talep bildirimleri bu adresten gider, otelin cevabı da bu adrese gelir. Bu bölümü yalnız yöneticiler görür; şifre ve gizli anahtar güvenlik için ekranda gösterilmez.</div>
+          <div class="row" style="gap:16px;margin-bottom:8px">
+            <label><input type="radio" name="method" value="graph" ${g ? 'checked' : ''}> Microsoft 365 bağlantısı (şifresiz, önerilen)</label>
+            <label><input type="radio" name="method" value="smtp" ${g ? '' : 'checked'}> SMTP şifresiyle (eski yol)</label>
+          </div>
           <div class="grid-form">
             <label class="f wide">Gönderen adres<input name="user" inputmode="email" value="${esc(mail.user || '')}" placeholder="reservation@luxlocationstours.com"></label>
+            <label class="f">Gönderen adı<input name="from_name" value="${esc(mail.from_name || '')}"></label>
+          </div>
+          <div id="mailG" style="${g ? '' : 'display:none'}">
+            <div class="small muted" style="margin:8px 0">Microsoft Entra'daki uygulama kaydından kopyalayın. Hesap şifresini değiştirmek gönderimi etkilemez. Microsoft'ta görünen gönderen adı posta kutusunun kendi adıdır.</div>
+            <div class="grid-form">
+              <label class="f wide">Dizin (tenant) kimliği<input name="tenant" value="${esc(mail.tenant || '')}" placeholder="Directory (tenant) ID" autocomplete="off" spellcheck="false"></label>
+              <label class="f wide">Uygulama (client) kimliği<input name="client_id" value="${esc(mail.client_id || '')}" placeholder="Application (client) ID" autocomplete="off" spellcheck="false"></label>
+              ${mail.has_secret
+                ? `<div class="f wide" id="secOk"><span>Gizli anahtar</span><div class="row" style="gap:8px;align-items:center"><span class="badge st-konfirme">✓ Kayıtlı</span><button type="button" class="link" id="secChg">Yeni anahtar gir</button></div></div>
+                   <label class="f wide" id="secNew" style="display:none">Yeni gizli anahtar (Value)<input name="secret" type="password" autocomplete="new-password" spellcheck="false"></label>`
+                : '<label class="f wide">Gizli anahtar (Value)<input name="secret" type="password" autocomplete="new-password" spellcheck="false"></label>'}
+              <label class="f">Anahtarın bitiş tarihi<input name="secret_expires" type="date" value="${esc(mail.secret_expires || '')}"></label>
+            </div>
+            ${mail.has_pass ? '<label class="small" style="display:block;margin-top:8px"><input type="checkbox" name="clear_pass" value="1" checked> Kayıtlı eski SMTP şifresini sil (artık gerekmiyor)</label>' : ''}
+            ${expWarn ? `<div style="margin-top:8px">${expWarn}</div>` : ''}
+          </div>
+          <div id="mailS" style="${g ? 'display:none' : ''}">
+            <div class="small muted" style="margin:8px 0">Microsoft 365 için sunucu smtp.office365.com, port 587. Microsoft şifreli SMTP gönderimini kapatınca bu yol çalışmaz.</div>
+            <div class="grid-form">
             ${mail.has_pass
               ? `<div class="f" id="passOk"><span>Şifre</span><div class="row" style="gap:8px;align-items:center"><span class="badge st-konfirme">✓ Şifre kayıtlı</span><button type="button" class="link" id="passChg">Şifreyi değiştir</button></div></div>
                  <label class="f" id="passNew" style="display:none">Yeni şifre<input name="pass" type="password" autocomplete="new-password" placeholder="yalnız değiştirecekseniz"></label>`
               : '<label class="f">Şifre<input name="pass" type="password" autocomplete="new-password"></label>'}
-            <label class="f">Gönderen adı<input name="from_name" value="${esc(mail.from_name || '')}"></label>
             <label class="f">Sunucu<input name="host" value="${esc(mail.host || 'smtp.office365.com')}"></label>
             <label class="f">Port<input name="port" inputmode="numeric" value="${mail.port || 587}"></label>
+            </div>
           </div>
-          <div class="row" style="margin-top:8px"><span class="small ${mail.ready ? '' : 'neg'}">${mail.ready ? 'Hazır.' : 'Henüz ayarlanmadı.'}</span><span class="spacer"></span>
+          <div class="row" style="margin-top:8px"><span class="small ${mail.ready ? '' : 'neg'}">${mail.ready ? (g ? 'Hazır (Microsoft 365 bağlantısı).' : 'Hazır (SMTP şifresiyle).') : 'Henüz ayarlanmadı.'}</span><span class="spacer"></span>
             <button type="button" id="mailT" ${mail.ready ? '' : 'disabled'}>Deneme e-postası gönder</button><button class="primary">Kaydet</button></div>
         </form>`);
       const mf = qs('#mailF', main);
+      qsa('[name=method]', mf).forEach((r) => r.onchange = () => {
+        const gg = qs('[name=method]:checked', mf).value === 'graph';
+        qs('#mailG', mf).style.display = gg ? '' : 'none'; qs('#mailS', mf).style.display = gg ? 'none' : '';
+      });
+      const sc = qs('#secChg', main);
+      if (sc) sc.onclick = () => { qs('#secOk', main).style.display = 'none'; qs('#secNew', main).style.display = ''; qs('#secNew input', main).focus(); };
       const pc = qs('#passChg', main);
       if (pc) pc.onclick = () => {
         if (!confirm('Kayıtlı şifre çalışıyor. Yalnız reservation@ şifresi değiştiyse yenisini girin. Devam edilsin mi?')) return;
