@@ -20,6 +20,33 @@ const PERMS = [
     'acente'      => ['portal'],
 ];
 
+/** Kullanıcılar sayfasında kişi başı işaretlenebilen yetkiler ve açıklamaları. */
+const PERM_LABELS = [
+    'booking' => 'Rezervasyon: grup açma / düzenleme, voucher, rooming list',
+    'talep'   => 'Talepler (siteden gelen istekler)',
+    'bus'     => 'Otobüs firmaları ve transferler',
+    'boat'    => 'Tekneler',
+    'hotel'   => 'Otel listesi ve sözleşmeler',
+    'agency'  => 'Acenteler',
+    'rate'    => 'Kurlar',
+    'report'  => 'Raporlar (satış ve kâr)',
+    'cari'    => 'Muhasebe: tahsilat, otel ödemeleri, faturalar',
+    'unlock'  => 'Konfirme grubun kilidini açma',
+    'audit'   => 'İşlem kaydı',
+    'backup'  => 'Yedek indirme',
+    'users'   => 'Kullanıcılar ve yetkiler',
+];
+
+/** Kullanıcının geçerli yetkileri: kişi başı ayar varsa o, yoksa rolün yetkileri. Acente portalı her zaman yalnız portal. */
+function user_perms(array $u): array {
+    if (($u['role'] ?? '') === 'acente') return PERMS['acente'];
+    if (!empty($u['perms'])) {
+        $p = json_decode((string)$u['perms'], true);
+        if (is_array($p)) return array_values(array_intersect(array_keys(PERM_LABELS), $p));
+    }
+    return PERMS[$u['role']] ?? [];
+}
+
 /** Acente portalı kullanıcısının yapabildiği istekler; başka her şey reddedilir. */
 const PORTAL_ACTIONS = ['portal', 'portal_grup', 'portal_talep', 'logout', 'password'];
 
@@ -114,7 +141,7 @@ function current_user(): ?array {
     if ($u !== false) return $u;
     $u = null;
     if (!empty($_SESSION['uid'])) {
-        $u = q_one('SELECT id, username, name, role, agency_id, active FROM users WHERE id = ?', [$_SESSION['uid']], db_main());
+        $u = q_one('SELECT id, username, name, role, agency_id, active, perms FROM users WHERE id = ?', [$_SESSION['uid']], db_main());
         if (!$u || !(int)$u['active']) { $u = null; unset($_SESSION['uid']); }
         // Hatırlanan cihaz ofisten kapatıldıysa oturum da biter
         elseif (!empty($_SESSION['dev']) && (int)q_val('SELECT revoked FROM user_devices WHERE id = ?', [(int)$_SESSION['dev']], db_main())) {
@@ -126,7 +153,7 @@ function current_user(): ?array {
 
 function can(string $perm): bool {
     $u = current_user();
-    return $u && in_array($perm, PERMS[$u['role']] ?? [], true);
+    return $u && in_array($perm, user_perms($u), true);
 }
 
 function users_exist(): bool { return (int)q_val('SELECT COUNT(*) FROM users', [], db_main()) > 0; }

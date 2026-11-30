@@ -164,7 +164,8 @@ function lx_migrate(PDO $pdo, bool $withUsers): void {
         // Muhasebe: kesilen fatura
         'bookings' => ['invoice_no' => 'VARCHAR(40) NULL', 'invoice_date' => 'VARCHAR(10) NULL'],
     ];
-    if ($withUsers) $added['users'] = ['agency_id' => 'INT NULL'];
+    // perms: kişi başı yetki (JSON liste); boşsa rolün yetkileri geçerli
+    if ($withUsers) $added['users'] = ['agency_id' => 'INT NULL', 'perms' => 'TEXT NULL'];
     foreach ($added as $t => $cols) {
         foreach ($cols as $c => $def) {
             try { $pdo->query("SELECT $c FROM $t LIMIT 1"); } catch (PDOException $e) { $pdo->exec("ALTER TABLE $t ADD COLUMN $c $def"); }

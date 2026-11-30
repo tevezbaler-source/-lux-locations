@@ -225,7 +225,7 @@
   }
 
   const NAV = [
-    ['', 'Oteller', null], ['kontenjan', 'Kontenjan', null], ['operasyon', 'Operasyon', null], ['otobus', 'Otobüs firmaları', null], ['tekneler', 'Tekneler', null], ['talepler', 'Talepler', 'talep'], ['acenteler', 'Acenteler', null], ['kurlar', 'Kurlar', null], ['raporlar', 'Raporlar', 'report|booking'], ['odemeler', 'Otel ödemeleri', 'cari'], ['faturalar', 'Faturalar', 'cari'], ['notlar', 'Notlar', null],
+    ['', 'Rezervasyonlar', null], ['kontenjan', 'Kontenjan', null], ['operasyon', 'Operasyon', 'booking|bus|boat'], ['otobus', 'Otobüs firmaları', 'bus|booking|cari'], ['tekneler', 'Tekneler', 'boat|booking|cari'], ['talepler', 'Talepler', 'talep'], ['acenteler', 'Acenteler', null], ['kurlar', 'Kurlar', null], ['raporlar', 'Raporlar', 'report|booking'], ['odemeler', 'Otel ödemeleri', 'cari'], ['faturalar', 'Faturalar', 'cari'], ['notlar', 'Notlar', null],
     ['otel-yonetimi', 'Otel listesi', 'hotel'], ['kullanicilar', 'Kullanıcılar', 'users'], ['kayit', 'İşlem kaydı', 'audit'], ['egitim', 'Eğitim', null],
   ];
 
@@ -252,7 +252,7 @@
     const cr = parseHash().params.tur;
     const tabs = [
       can('talep') ? ['#/talepler', 'Talepler', '📨', cur === 'talepler'] : ['#/operasyon', 'Operasyon', '🗓', cur === 'operasyon'],
-      ['#/', 'Oteller', '🏨', ['', 'otel', 'grup'].includes(cur) && parseHash().parts[1] !== 'yeni'],
+      ['#/', 'Rezervasyon', '🏨', ['', 'otel', 'grup', 'transferler', 'bekleyenler'].includes(cur) && parseHash().parts[1] !== 'yeni'],
       can('booking') ? ['#/grup/yeni', 'Yeni grup', '＋', cur === 'grup' && parseHash().parts[1] === 'yeni', 'plus'] : null,
       (can('report') || can('booking')) ? ['#/raporlar?tur=giris', 'Raporlar', '📊', cur === 'raporlar'] : ['#/notlar', 'Notlar', '📝', cur === 'notlar'],
     ].filter(Boolean);
@@ -307,7 +307,7 @@
   function shell() {
     document.body.classList.toggle('egitim', S.egitim);
     const cur = parseHash().parts[0] || '';
-    const navCur = cur === 'otel' || cur === 'grup' ? '' : cur === 'acente' ? 'acenteler' : cur === 'odeme' || cur === 'otel-cari' ? 'odemeler' : cur === 'otobus-cari' ? 'otobus' : cur === 'tekne-cari' || cur === 'tekne-rez' ? 'tekneler' : cur;
+    const navCur = cur === 'otel' || cur === 'grup' || cur === 'transferler' || cur === 'bekleyenler' ? '' : cur === 'acente' ? 'acenteler' : cur === 'odeme' || cur === 'otel-cari' ? 'odemeler' : cur === 'otobus-cari' ? 'otobus' : cur === 'tekne-cari' || cur === 'tekne-rez' ? 'tekneler' : cur;
     $app.innerHTML = `
       <header class="top">
         <a class="brand" href="#/">Lux Locations · Otel Paneli</a>
@@ -373,6 +373,7 @@
     if (S.user.role === 'acente') return renderPortal();
     const { parts, params } = parseHash();
     const main = shell();
+    updateBadges();
     if (A.el && A.mode !== S.egitim) { A.log = []; A.mode = S.egitim; asstRender(); }
     S.view = null; S.dirty = false;
     window.scrollTo(0, 0);
@@ -381,32 +382,34 @@
         case '': return await viewGrid(main, params);
         case 'otel': return await viewHotel(main, +parts[1], params);
         case 'grup': return await viewBooking(main, parts[1], params);
-        case 'talepler': return await viewRequests(main, params);
-        case 'acenteler': return await viewAgencies(main);
+        case 'talepler': await viewRequests(main, params); return pendingBox(main, ['talep']);
+        case 'acenteler': await viewAgencies(main); return pendingBox(main, ['tahsilat']);
         case 'acente': return await viewAgency(main, +parts[1]);
         case 'kurlar': return await viewFx(main);
         case 'raporlar': return await viewReports(main, params);
-        case 'odemeler': return await viewPayments(main, null);
+        case 'odemeler': await viewPayments(main, null); return pendingBox(main, ['otel_odeme']);
         case 'odeme': return await viewPayments(main, +parts[1]);
         case 'otel-cari': return parts[1] ? await viewHotelCari(main, +parts[1]) : await viewHotelCariList(main);
         case 'kontenjan': return await viewKontenjan(main, params);
-        case 'operasyon': return await viewOperasyon(main, params);
+        case 'operasyon': await viewOperasyon(main, params); return pendingBox(main, ['otobus', 'tekne']);
+        case 'transferler': return await viewTransfers(main, params);
+        case 'bekleyenler': return await viewPending(main, params);
         case 'otobus': return parts[1] ? await viewBusFirm(main, +parts[1], params) : await viewBusFirms(main, params);
         case 'tekneler': return parts[1] ? await viewBoatFirm(main, +parts[1], params) : await viewBoatFirms(main, params);
         case 'tekne-rez': return parts[1] ? await viewBoatBooking(main, parts[1], params) : await viewBoatBookings(main, params);
         case 'tekne-cari': return parts[1] ? await viewBoatCari(main, +parts[1]) : await viewBoatCariList(main);
         case 'otobus-cari': return parts[1] ? await viewBusCari(main, +parts[1]) : await viewBusCariList(main);
-        case 'faturalar': return await viewInvoices(main, params);
+        case 'faturalar': await viewInvoices(main, params); return pendingBox(main, ['edm']);
         case 'notlar': return await viewNotes(main, params);
         case 'otel-yonetimi': return await viewHotelAdmin(main);
         case 'kullanicilar': return await viewUsers(main);
         case 'kayit': return await viewAudit(main, params);
         case 'hesabim': return viewAccount(main);
         case 'egitim': return viewGuide(main);
-        default: main.innerHTML = '<div class="empty">Sayfa bulunamadı. <a href="#/">Otellere dön</a></div>';
+        default: main.innerHTML = '<div class="empty">Sayfa bulunamadı. <a href="#/">Rezervasyonlara dön</a></div>';
       }
     } catch (e) {
-      main.innerHTML = `<div class="empty">${esc(e.message)}<br><br><a href="#/">Otellere dön</a></div>`;
+      main.innerHTML = `<div class="empty">${esc(e.message)}<br><br><a href="#/">Rezervasyonlara dön</a></div>`;
     }
   }
   window.addEventListener('hashchange', () => route());
@@ -434,13 +437,13 @@
   async function viewGrid(main, p) {
     const pre = rangePresets();
     const from = p.from || pre[1][1], to = p.to || pre[1][2];
-    main.innerHTML = '<div class="muted">Oteller yükleniyor…</div>';
+    main.innerHTML = resTabs('otel') + '<div class="muted">Rezervasyonlar yükleniyor…</div>';
     const d = await api('grid', { from, to, q: p.q || '', region: p.region || '', hepsi: p.hepsi || '' });
     const hs = d.hotels;
-    const tot = hs.reduce((a, h) => { const s = h.summary; a.g += s.groups; a.e += s.profit_eur; a.u += s.profit_usd; a.t += s.profit_try; a.err += s.errors; a.pend += s.pending; a.unk += s.unknown; return a; }, { g: 0, e: 0, u: 0, t: 0, err: 0, pend: 0, unk: 0 });
+    const tot = hs.reduce((a, h) => { const s = h.summary; a.tr += s.transfers || 0; a.trn += s.transfer_nofirm || 0; a.g += s.groups; a.e += s.profit_eur; a.u += s.profit_usd; a.t += s.profit_try; a.err += s.errors; a.pend += s.pending; a.unk += s.unknown; return a; }, { tr: 0, trn: 0, g: 0, e: 0, u: 0, t: 0, err: 0, pend: 0, unk: 0 });
     const setQ = (o) => { const n = Object.assign({ from, to, q: p.q || '', region: p.region || '', hepsi: p.hepsi || '' }, o); go('#/?' + new URLSearchParams(Object.entries(n).filter(([, v]) => v)).toString()); };
-    main.innerHTML = `
-      <div class="row"><h1>Oteller</h1><span class="spacer"></span>
+    main.innerHTML = resTabs('otel', from, to) + `
+      <div class="row"><h1>Rezervasyonlar <span class="small muted" style="font-weight:400">· otel</span></h1><span class="spacer"></span>
         ${can('booking') ? '<a class="btn primary" href="#/grup/yeni">+ Yeni grup</a>' : ''}
         ${can('hotel') ? '<button id="addHotel">+ Otel ekle</button>' : ''}</div>
       <div class="muted small">${trDate(from)} – ${trDate(addDays(to, -1))} gecelerinde konaklayan gruplar. ${d.rate ? `Hesapta kullanılan kur (${trDate(d.rate.rate_date)}): 1 € = ${money(d.rate.eur_try)} TL, 1 $ = ${money(d.rate.usd_try)} TL.${d.tcmb && d.tcmb.USD ? ` <a href="#/kurlar">Merkez Bankası (${trDate(d.tcmb.date)}): € ${money(d.tcmb.EUR.sell)}, $ ${money(d.tcmb.USD.sell)}</a>` : ''}` : '<b style="color:var(--err)">Kur girilmemiş: kâr hesapları için <a href="#/kurlar">Kurlar</a> sayfasından günün kurunu girin.</b>'}</div>
@@ -462,6 +465,7 @@
         <div class="card"><div class="l">Kâr USD</div><div class="v">${money0(tot.u, 'USD')}</div></div>
         <div class="card"><div class="l">Kâr TL</div><div class="v">${money0(tot.t, 'TRY')}</div></div>
         <div class="card"><div class="l">Hatalı / bekleyen</div><div class="v"><span style="color:var(--err)">${tot.err}</span> / <span style="color:var(--warn)">${tot.pend}</span></div></div>
+        <a class="card" href="#/transferler?from=${from}&to=${to}" style="color:inherit;text-decoration:none" title="Transfer sekmesini aç"><div class="l">🚐 Transfer</div><div class="v">${tot.tr}${tot.trn ? ` <span class="small" style="color:var(--err)">${tot.trn} firmasız</span>` : ''}</div></a>
       </div>
       ${tot.unk ? `<div class="banner">${tot.unk} grubun kârı hesaplanamadı (fiyat veya kur eksik); toplamlara katılmadı.</div>` : ''}
       ${d.hidden ? `<div class="small muted" style="margin:0 0 10px">Grubu ya da sözleşmesi olmayan ${d.hidden} otel burada gösterilmiyor; "Ara" kutusuna ya da en üstteki aramaya adını yazınca çıkar. <a href="#" id="showAllH">Hepsini göster</a></div>` : (p.hepsi ? '<div class="small muted" style="margin:0 0 10px"><a href="#" id="showUsedH">Yalnız çalışılan otelleri göster</a></div>' : '')}
@@ -487,6 +491,177 @@
     S.view = { onRemote: () => viewGrid(main, p) };
   }
 
+  /* Rezervasyonlar sayfası sekmeleri: Otel (otel kartları) ve Transfer (grupların transferleri) */
+  function resTabs(cur, from, to) {
+    const q = from && to ? `?from=${from}&to=${to}` : '';
+    return `<div class="quick rtabs" style="margin:2px 0 12px"><a class="btn ${cur === 'otel' ? 'primary' : ''}" href="#/${q}">🏨 Otel</a><a class="btn ${cur === 'transfer' ? 'primary' : ''}" href="#/transferler${q}">🚐 Transfer</a><a class="btn ${cur === 'bekleyen' ? 'primary' : ''}" href="#/bekleyenler">⏳ Bekleyenler</a></div>`;
+  }
+
+  async function viewTransfers(main, p) {
+    const pre = [['Bugün', today(), addDays(today(), 1)], ['Yarın', addDays(today(), 1), addDays(today(), 2)]].concat(rangePresets().slice(0, 4));
+    const from = p.from || pre[2][1], to = p.to || pre[2][2], durum = p.durum || '';
+    const set = (o) => go('#/transferler?' + new URLSearchParams(Object.entries(Object.assign({ from, to, q: p.q || '', durum }, o)).filter(([, v]) => v)).toString());
+    main.innerHTML = resTabs('transfer', from, to) + '<div class="muted">Transferler yükleniyor…</div>';
+    const d = await api('transferler', { from, to, q: p.q || '', durum });
+    const T = d.total;
+    const curTxt = (o) => Object.entries(o || {}).map(([c, v]) => money0(v, c)).join(' + ') || '—';
+    const dirTxt = { in: 'Geliş', out: 'Dönüş' };
+    const card = (r) => {
+      const fl = [];
+      fl.push(r.unassigned ? '<span class="flag err">Firma atanmadı</span>' : `<span class="flag ok">🚌 ${esc(r.firm || 'firma')}</span>`);
+      if (!r.planned || !r.service_time) fl.push('<span class="flag warn">Saat / gün girilmedi</span>');
+      if (r.conflicts && r.conflicts.length) fl.push(`<span class="flag err" title="${esc(r.conflicts.join('\n'))}">⚠ ${r.conflicts.length} çakışma</span>`);
+      if (r.status === 'teklif' || r.status === 'opsiyon') fl.push('<span class="flag warn">Grup konfirme değil</span>');
+      const pax = +r.pax || +r.guests || 0;
+      return `<a class="rcard" href="#/grup/${r.booking_id}">
+        <div class="row" style="gap:6px"><b>${esc(r.service_time || '--:--')}</b> ${dirTxt[r.dir] ? `<span class="small">${dirTxt[r.dir]}</span>` : ''}<b>${esc(r.code || '#' + r.booking_id)}</b>${statusBadge(r.status)}<span class="spacer"></span>${pax ? `<span class="small muted">${pax} kişi</span>` : ''}</div>
+        <div>${esc(r.kind)}${r.description ? ' · ' + esc(r.description) : ''}</div>
+        <div class="small">${esc([r.pickup, r.dropoff].filter(Boolean).join(' → ') || (r.dir === 'in' ? 'Havalimanı → ' + (r.hotel || 'otel') : r.dir === 'out' ? (r.hotel || 'otel') + ' → havalimanı' : '—'))}</div>
+        <div class="small muted">🏨 ${esc(r.hotel || '')} · ${esc(r.agency || '')}${r.flight ? ' · ✈ ' + esc(r.flight) : ''}</div>
+        ${r.vehicle || r.driver ? `<div class="small muted">${esc([r.vehicle, r.driver].filter(Boolean).join(' · '))}</div>` : ''}
+        <div class="small">${r.sell !== null ? 'Satış ' + money(r.sell, r.currency) : 'Satış girilmedi'}${r.buy !== null ? ' · alış ' + money(r.buy, r.currency) : ''}</div>
+        <div class="row" style="gap:4px;margin-top:4px">${fl.join('')}</div></a>`;
+    };
+    const byDay = {};
+    d.rows.forEach((r) => { (byDay[r.day] ??= []).push(r); });
+    main.innerHTML = resTabs('transfer', from, to) + `
+      <div class="row"><h1>Rezervasyonlar <span class="small muted" style="font-weight:400">· transfer</span></h1><span class="spacer"></span>
+        <a class="btn" href="#/operasyon?from=${from}&days=${Math.min(31, Math.max(1, Math.round((new Date(to) - new Date(from)) / 864e5)))}">Operasyonda planla</a></div>
+      <div class="small muted">${trDate(from)} – ${trDate(addDays(to, -1))} arasındaki grup transferleri (otel + transfer satışları, iptaller hariç). Gün girilmemiş transfer grubun giriş gününde görünür. Firma, saat ve şoför Operasyon sayfasından ya da grubun "Ek hizmetler" bölümünden girilir.</div>
+      <div class="filters">
+        <div class="quick">${pre.map(([l, f, t]) => `<button data-f="${f}" data-t="${t}" class="${f === from && t === to ? 'on' : ''}">${l}</button>`).join('')}</div>
+        <label class="f">Başlangıç<input type="date" id="tF" value="${from}"></label><label class="f">Bitiş (hariç)<input type="date" id="tT" value="${to}"></label>
+        <label class="f">Göster<select id="tD"><option value="">Hepsi</option><option value="firmasiz" ${durum === 'firmasiz' ? 'selected' : ''}>Firması atanmamış</option><option value="plansiz" ${durum === 'plansiz' ? 'selected' : ''}>Saati / günü girilmemiş</option></select></label>
+        <label class="f">Ara (otel, acente, kod, şoför)<input id="tQ" value="${esc(p.q || '')}"></label>
+      </div>
+      <div class="totals">
+        <div class="card"><div class="l">Transfer</div><div class="v">${T.count}</div></div>
+        <div class="card"><div class="l">Grup</div><div class="v">${T.groups}</div></div>
+        <div class="card"><div class="l">Kişi</div><div class="v">${nf0.format(T.pax)}</div></div>
+        <div class="card"><div class="l">Firmasız / plansız</div><div class="v"><span style="color:var(--err)">${T.unassigned}</span> / <span style="color:var(--warn)">${T.unplanned}</span></div></div>
+        <div class="card"><div class="l">Transfer satışı</div><div class="v" style="font-size:17px">${curTxt(T.sell)}</div></div>
+        <div class="card"><div class="l">Transfer kârı</div><div class="v" style="font-size:17px">${curTxt(T.profit)}</div></div>
+      </div>
+      ${Object.keys(byDay).length ? Object.keys(byDay).sort().map((day) => `<h2>${DOW[new Date(day + 'T00:00:00').getDay()]} ${trDate(day)} <span class="small muted">· ${byDay[day].length} transfer · ${byDay[day].reduce((a, r) => a + (+r.pax || +r.guests || 0), 0)} kişi</span></h2><div class="rcards">${byDay[day].map(card).join('')}</div>`).join('')
+        : `<div class="empty">Bu tarihlerde ${durum ? 'bu süzgece uyan ' : ''}transfer yok. Grubun sayfasında <b>+ Geliş transferi</b> / <b>+ Dönüş transferi</b> ile eklenir.</div>`}`;
+    qsa('.filters .quick button', main).forEach((b) => b.onclick = () => set({ from: b.dataset.f, to: b.dataset.t }));
+    qs('#tF', main).onchange = (e) => set({ from: e.target.value });
+    qs('#tT', main).onchange = (e) => set({ to: e.target.value });
+    qs('#tD', main).onchange = (e) => set({ durum: e.target.value });
+    qs('#tQ', main).onkeydown = (e) => { if (e.key === 'Enter') set({ q: e.target.value.trim() }); };
+    S.view = { onRemote: () => viewTransfers(main, p) };
+  }
+
+  /* ---------- Bekleyen işler: her liste kendi sayfasında, yetkiye göre ---------- */
+  // Bölüm => [başlık, açıklama, kartlar]. Sunucu yetkisiz bölümü hiç göndermez.
+  function pendingDefs(d) {
+    const gun = d.gun;
+    const dd = (x) => trDate(x).slice(0, 5);
+    const left = (day) => { const n = Math.round((new Date(day + 'T00:00:00') - new Date(d.today + 'T00:00:00')) / 864e5); return n < 0 ? `<b style="color:var(--err)">${-n} gün geçti</b>` : n === 0 ? '<b style="color:var(--err)">bugün</b>' : n === 1 ? '<b style="color:var(--warn)">yarın</b>' : n + ' gün sonra'; };
+    const curs = (o) => Object.entries(o || {}).map(([c, v]) => money0(v, c)).join(' + ') || '—';
+    const grp = (x, extra) => `<a class="rcard" href="#/grup/${x.id}">
+        <div class="row" style="gap:6px"><b>${esc(x.code || '#' + x.id)}</b>${statusBadge(x.status)}<span class="spacer"></span><span class="small muted">${dd(x.check_in)} – ${dd(x.check_out)}</span></div>
+        <div>${esc(x.hotel || '')} · <span class="muted">${esc(x.agency || '—')}</span></div>
+        <div class="small muted">${x.rooms ? x.rooms + ' oda · ' : ''}${+x.guests ? x.guests + ' misafir' : 'isim listesi yok'}</div>
+        ${extra ? `<div class="small" style="margin-top:4px">${extra}</div>` : ''}</a>`;
+    const job = (j, link, title, who) => `<a class="rcard" href="${esc(link)}">
+        <div class="row" style="gap:6px"><b>${dd(j.day)} ${esc(j.time || '--:--')}</b><b>${esc(title)}</b>${statusBadge(j.status)}<span class="spacer"></span>${j.people ? `<span class="small muted">${j.people} kişi</span>` : ''}</div>
+        <div>${esc(j.kind)}${j.description ? ' · ' + esc(j.description) : ''}</div><div class="small muted">${esc(who || '')}</div>
+        <div class="row" style="gap:4px;margin-top:4px"><span class="flag err">${esc(j.eksik)}</span></div></a>`;
+    return {
+      konfirme: ['⏳ Acente konfirmesi bekleyen', 'Teklif ya da opsiyondaki gruplar, opsiyon tarihine göre. Acenteden cevap alın; opsiyon geçtiyse oteli de arayın.',
+        (r) => r.map((x) => grp(x, x.option_until ? `Opsiyon ${trDate(x.option_until)} · ${left(x.option_until)}` : '<span class="muted">Opsiyon tarihi yok</span> · giriş ' + left(x.check_in))).join('')],
+      otel_konf: ['🏨 Otel konfirme numarası gelmeyen', 'Konfirme gruplar; otelden konfirme numarası yazılmamış.',
+        (r) => r.map((x) => grp(x, `Giriş ${left(x.check_in)} · ${x.mail_at ? 'otele e-posta gitti ' + trDT(x.mail_at) : '<b style="color:var(--err)">otele e-posta gitmedi</b>'}`)).join('')],
+      rooming: ['📝 Rooming list eksik', 'Girişe 3 gün ya da daha az kalmış, misafir isimleri girilmemiş gruplar.', (r) => r.map((x) => grp(x, 'Giriş ' + left(x.check_in))).join('')],
+      voucher: ['🎫 Voucher gönderilmemiş', `${gun} gün içinde girişi olan konfirme gruplar. Voucher PDF / paylaş yapılınca ya da "Gönderildi" ile listeden düşer.`,
+        (r) => r.map((x) => `<div style="position:relative">${grp(x, 'Giriş ' + left(x.check_in))}${can('booking') ? `<button class="vsent" data-id="${x.id}" style="position:absolute;right:10px;bottom:10px" title="Voucher başka yoldan gönderildiyse">✓ Gönderildi</button>` : ''}</div>`).join('')],
+      otobus: ['🚐 Transfer / otobüs eksikleri', `${gun} gün içindeki işler: firması, şoförü ya da saati eksik olanlar.`,
+        (r) => r.map((j) => job(j, '#/grup/' + j.booking_id, j.code || '#' + j.booking_id, [j.hotel, j.agency, j.firm].filter(Boolean).join(' · '))).join('')],
+      tekne: ['⛵ Tekne eksikleri', `${gun} gün içindeki tekne işleri: firması, teknesi, kaptanı ya da saati eksik olanlar.`,
+        (r) => r.map((j) => job(j, j.link, j.title, [j.who, j.firm, j.boat].filter(Boolean).join(' · '))).join('')],
+      talep: ['📨 Cevapsız talepler (24 saat+)', 'Siteden gelmiş, 24 saattir "Yeni" duran ve cevap e-postası gitmemiş talepler.',
+        (r) => r.map((t) => `<a class="rcard" href="#/talepler?q=${esc(t.id)}"><div class="row" style="gap:6px"><b>${esc(t.name || '—')}</b><span class="small">${esc(t.category || '')}</span><span class="spacer"></span><b style="color:${t.hours > 48 ? 'var(--err)' : 'var(--warn)'}">${t.hours} saat</b></div>
+          <div class="small muted">${esc([t.email, t.phone].filter(Boolean).join(' · '))}</div><div class="small">Geldi ${esc(t.at)}${t.travel_date ? ' · seyahat ' + esc(t.travel_date) : ''}</div></a>`).join('')],
+      tahsilat: ['💶 Tahsilat bekleyen', 'Acentelerin girişi geçmiş satışlarından ödenmeyen kısım, en eski borca göre. Ödemeler en eski satıştan düşülür.',
+        (r) => r.map((a) => `<a class="rcard" href="#/acente/${a.agency_id}"><div class="row" style="gap:6px"><b>${esc(a.agency)}</b><span class="spacer"></span><b style="color:var(--err)">${curs(a.due)}</b></div>
+          <div class="small">En eski borç ${trDate(a.oldest)} · <b>${a.days} gün</b>${a.last_payment ? ' · son ödeme ' + trDate(a.last_payment) : ' · hiç ödeme yok'}</div>
+          <div class="small muted">${esc(a.groups.slice(0, 6).join(', '))}${a.groups.length > 6 ? ` +${a.groups.length - 6}` : ''}${a.terms ? ' · vade: ' + esc(a.terms) : ''}</div></a>`).join('')],
+      otel_odeme: ['🏦 Otele ödeme bekleyen', 'Konaklaması bitmiş alışlardan otele henüz ödenmeyen kısım (vadesi gelen).',
+        (r) => r.map((h) => `<a class="rcard" href="#/otel-cari/${h.hotel_id}"><div class="row" style="gap:6px"><b>${esc(h.hotel)}</b><span class="spacer"></span><b style="color:var(--err)">${curs(h.due)}</b></div>
+          <div class="small muted">${h.last_payment ? 'Son ödeme ' + trDate(h.last_payment) : 'Hiç ödeme girilmedi'}</div></a>`).join('')],
+      edm: ['🧾 EDM faturası kesilmemiş', 'Konaklaması bitmiş, resmî (EDM) fatura numarası yazılmamış gruplar. Numarayı aşağıdaki listeden yazın.',
+        (r) => r.map((x) => grp(x, `Çıkış ${trDate(x.check_out)} · ${x.ic_fatura ? 'iç fatura ' + esc(x.ic_fatura) + ' var' : 'iç fatura da yok'}`)).join('')],
+    };
+  }
+  function pendingBind(el, again) {
+    qsa('.vsent', el).forEach((b) => b.onclick = async (e) => {
+      e.preventDefault(); e.stopPropagation();
+      try { await api('voucher_isaret', {}, { id: +b.dataset.id, how: 'elle' }); toast('Voucher gönderildi olarak işaretlendi.', 'ok'); S.pendAt = 0; again(); } catch (er) { toast(er.message, 'err'); }
+    });
+  }
+  /* Bir sayfanın üstüne bekleyen kutusu: yalnız işi olan bölümler, açılır-kapanır. Yetki yoksa hiçbir şey göstermez. */
+  async function pendingBox(main, keys, gun = 14) {
+    const box = document.createElement('div');
+    box.className = 'pbox-wrap';
+    main.prepend(box);
+    const load = async () => {
+      let d; try { d = await api('bekleyenler', { gun, only: keys.join(',') }); } catch (e) { box.innerHTML = ''; return; }
+      const D = pendingDefs(d);
+      const ks = keys.filter((k) => d.keys.includes(k));
+      if (!ks.length) { box.innerHTML = ''; return; }
+      const open = ks.filter((k) => (d.counts[k] || 0) > 0);
+      box.innerHTML = open.length
+        ? open.map((k) => `<details class="panel pbox" ${d.counts[k] <= 6 ? 'open' : ''} style="margin-bottom:10px;border-color:var(--warn)"><summary style="cursor:pointer"><b>${D[k][0]}</b> <span class="badge" style="background:var(--err);color:#fff">${d.counts[k]}</span> <span class="small muted">${D[k][1]}</span></summary><div class="rcards" style="margin-top:8px">${D[k][2](d.sections[k])}</div></details>`).join('')
+        : `<div class="small" style="color:var(--ok, #2e7d4f);margin:0 0 10px">✓ ${ks.map((k) => D[k][0].replace(/^\S+\s/, '')).join(', ')}: bekleyen yok.</div>`;
+      if (d.errors.length) box.insertAdjacentHTML('afterbegin', `<div class="banner">Bekleyenlerin bir kısmı yüklenemedi; sayfayı yenileyin.</div>`);
+      pendingBind(box, load);
+    };
+    await load();
+  }
+
+  /* Rezervasyonlar → Bekleyenler: rezervasyon işleri (diğerleri kendi sayfalarında) */
+  async function viewPending(main, p) {
+    const gun = +(p.gun || 14);
+    const KEYS = ['konfirme', 'otel_konf', 'rooming', 'voucher'];
+    main.innerHTML = resTabs('bekleyen') + '<div class="muted">Bekleyenler hazırlanıyor…</div>';
+    const d = await api('bekleyenler', { gun, only: KEYS.join(',') });
+    const D = pendingDefs(d), X = d.sections, C = d.counts;
+    const SEC = KEYS.filter((k) => d.keys.includes(k));
+    const total = SEC.reduce((a, k) => a + (C[k] || 0), 0);
+    main.innerHTML = resTabs('bekleyen') + `
+      <div class="row"><h1>Rezervasyonlar <span class="small muted" style="font-weight:400">· bekleyenler</span></h1><span class="spacer"></span>
+        <label class="f" style="margin:0">İleriye bakış<select id="bGun">${[7, 14, 30].map((n) => `<option value="${n}" ${n === d.gun ? 'selected' : ''}>${n} gün</option>`).join('')}</select></label></div>
+      <div class="small muted">Rezervasyonda takip edilmesi gerekenler. ${total ? `Toplam <b>${total}</b> iş bekliyor.` : 'Bekleyen iş yok.'} Transfer ve tekne eksikleri <a href="#/operasyon">Operasyon</a>'da, cevapsız talepler <a href="#/talepler">Talepler</a>'de, tahsilat <a href="#/acenteler">Acenteler</a>'de, otel ödemeleri ve faturalar kendi sayfalarında.</div>
+      ${!SEC.length ? '<div class="empty">Bu bölüm için yetkiniz yok.</div>' : ''}
+      ${d.errors.length ? `<div class="banner">Bazı bölümler yüklenemedi; sayfayı yenileyin.</div>` : ''}
+      <div class="totals" style="margin-top:10px">${SEC.map((k) => `<a class="card" href="#b-${k}" data-jump="${k}" style="color:inherit;text-decoration:none"><div class="l">${D[k][0]}</div><div class="v" style="${C[k] ? 'color:var(--err)' : 'color:var(--ok, #2e7d4f)'}">${C[k] ?? '—'}</div></a>`).join('')}</div>
+      ${SEC.map((k) => `<h2 id="b-${k}">${D[k][0]} <span class="small muted">· ${C[k] ?? '—'}</span></h2><div class="small muted" style="margin:-4px 0 8px">${D[k][1]}</div>
+        ${(X[k] || []).length ? `<div class="rcards">${D[k][2](X[k])}</div>` : `<div class="small" style="color:var(--ok, #2e7d4f);margin-bottom:10px">✓ Bekleyen yok.</div>`}`).join('')}`;
+    qs('#bGun', main).onchange = (e) => go('#/bekleyenler?gun=' + e.target.value);
+    qsa('[data-jump]', main).forEach((a) => a.onclick = (e) => { e.preventDefault(); const h = qs('#b-' + a.dataset.jump, main); if (h) h.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+    pendingBind(main, () => viewPending(main, p));
+    S.view = { onRemote: () => viewPending(main, p) };
+  }
+
+  /* Menü rozetleri: kişinin yetkili olduğu bekleyen işlerin sayısı (1 dakikada bir yenilenir) */
+  const BADGE_MAP = { '': ['konfirme', 'otel_konf', 'rooming', 'voucher'], operasyon: ['otobus', 'tekne'], talepler: ['talep'], acenteler: ['tahsilat'], odemeler: ['otel_odeme'], faturalar: ['edm'] };
+  async function updateBadges(force) {
+    if (!S.user || S.user.role === 'acente') return;
+    try {
+      if (force || !S.pend || Date.now() - (S.pendAt || 0) > 60000) { S.pendAt = Date.now(); S.pend = (await api('bekleyen_sayilar')).counts || {}; }
+    } catch (e) { return; }
+    const C = S.pend;
+    qsa('nav a[href^="#/"], .mgrid a[href^="#/"], .tabbar a[href^="#/"]').forEach((a) => {
+      const k = a.getAttribute('href').slice(2).split('?')[0];
+      const keys = BADGE_MAP[k === '' ? '' : k];
+      qsa('.nb', a).forEach((x) => x.remove());
+      if (!keys) return;
+      const n = keys.reduce((t, x) => t + (C[x] || 0), 0);
+      if (n) a.insertAdjacentHTML('beforeend', ` <span class="nb" title="Bekleyen iş" style="display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:var(--err);color:#fff;font-size:11px;line-height:18px;text-align:center">${n}</span>`);
+    });
+  }
+
   function hotelCard(h) {
     const s = h.summary;
     const flags = [];
@@ -495,6 +670,7 @@
     if (s.unknown) flags.push(`<span class="flag warn">${s.unknown} hesaplanamadı</span>`);
     if (s.pending) flags.push(`<span class="flag warn">${s.pending} konfirme bekliyor</span>`);
     if (s.cancelled) flags.push(`<span class="flag info">${s.cancelled} iptal</span>`);
+    if (s.transfers) flags.push(`<span class="flag ${s.transfer_nofirm ? 'warn' : 'info'}" title="${s.transfer_nofirm ? s.transfer_nofirm + ' transferin firması atanmadı' : 'Transferlerin hepsine firma atandı'}">🚐 ${s.transfers} transfer${s.transfer_nofirm ? ' · ' + s.transfer_nofirm + ' firmasız' : ''}</span>`);
     if (!flags.length && s.groups) flags.push('<span class="flag ok">Tamam</span>');
     const cls = (s.errors || s.over_nights || s.profit_eur < 0) ? 'f-err' : (s.pending || s.unknown) ? 'f-warn' : s.groups ? 'f-ok' : '';
     const pct = s.max_allotment ? Math.min(100, Math.round(100 * s.max_reserved / s.max_allotment)) : (s.max_reserved ? 100 : 0);
@@ -542,7 +718,7 @@
     const sum = active.reduce((a, b) => { if (b.calc.profit_eur !== null) { a.e += b.calc.profit_eur; a.u += b.calc.profit_usd; a.t += b.calc.profit_try; } return a; }, { e: 0, u: 0, t: 0 });
 
     main.innerHTML = `
-      <div class="row"><a href="#/">← Oteller</a>${h.site_slug ? `<span class="spacer"></span><a href="/oteller/${encodeURIComponent(h.site_slug)}/" target="_blank" rel="noopener">Sitedeki sayfası ↗</a>` : ''}</div>
+      <div class="row"><a href="#/">← Rezervasyonlar</a>${h.site_slug ? `<span class="spacer"></span><a href="/oteller/${encodeURIComponent(h.site_slug)}/" target="_blank" rel="noopener">Sitedeki sayfası ↗</a>` : ''}</div>
       ${h.cover ? `<div class="hhead"><div class="cover" style="background-image:url('${esc(encodeURI(h.cover))}')"></div><div class="small muted">${esc(h.region || '')}${h.address ? '<br>' + esc(h.address) : ''}</div></div>` : ''}
       <div class="row"><h1>${esc(h.name)} ${h.stars ? `<span class="muted small">${starStr(h.stars)}</span>` : ''}</h1>${h.active == 1 ? '' : '<span class="badge st-iptal">Pasif</span>'}<span class="spacer"></span>
         ${can('booking') ? `<a class="btn primary" href="#/grup/yeni?otel=${h.id}">+ Bu otele grup</a>` : ''}${can('cari') ? `<a class="btn" href="#/otel-cari/${h.id}">Otel carisi</a>` : ''}${can('hotel') ? '<button id="editH">Otel bilgileri</button>' : ''}</div>
@@ -686,7 +862,12 @@
   /* ---------- Misafir listesi ve belgeler (voucher, otel talep fişi) ---------- */
   /* ---------- Grup sayfasının üstünde hızlı işlemler: otele oda talebi, konfirme, voucher, fatura ---------- */
   const fileCode = (b) => String(b.code || 'grup' + b.id).replace(/[^A-Za-z0-9-]/g, '');
-  const pdfOf = (url, name) => { if (window.LXPDF) window.LXPDF.fromUrl(url, name); else window.open(url, '_blank'); };
+  const pdfOf = (url, name) => {
+    // Voucher PDF / paylaş yapılınca grup "voucher gönderildi" sayılır (Bekleyenler listesinden düşer)
+    const vm = /tip=voucher&id=(\d+)/.exec(url || '');
+    if (vm && can('booking')) api('voucher_isaret', {}, { id: +vm[1], how: 'pdf' }).catch(() => {});
+    if (window.LXPDF) window.LXPDF.fromUrl(url, name); else window.open(url, '_blank');
+  };
   function quickFlow(el, b, main) {
     if (!el) return;
     const sent = (b.mail_log || []).find((l) => +l.ok);
@@ -913,7 +1094,7 @@
     } else {
       b = await api('booking', { id: +idPart });
     }
-    if (!hotels.length) { main.innerHTML = '<div class="empty">Önce bir otel ekleyin. <a href="#/">Otellere dön</a></div>'; return; }
+    if (!hotels.length) { main.innerHTML = '<div class="empty">Önce bir otel ekleyin. <a href="#/">Rezervasyonlara dön</a></div>'; return; }
     const locked = !isNew && S.consts.locked.includes(b.status) && !can('unlock');
     const ro = !can('booking');
     const RT = S.consts.room_types, CUR = S.consts.currencies;
@@ -921,7 +1102,7 @@
     const agName = (id) => { const a = agR.agencies.find((x) => x.id == id); return a ? a.name : (b.agency_name || ''); };
 
     main.innerHTML = `
-      <div class="row"><a href="#/otel/${b.hotel_id || ''}">← ${esc(hotels.find((h) => h.id == b.hotel_id)?.name || 'Oteller')}</a></div>
+      <div class="row"><a href="#/otel/${b.hotel_id || ''}">← ${esc(hotels.find((h) => h.id == b.hotel_id)?.name || 'Rezervasyonlar')}</a></div>
       ${b.fromPortal ? `<div class="lockbox" style="background:var(--info-bg);border-color:var(--info)">Bu grup <b>${esc(b.fromPortal.agency)}</b> acentesinin portaldan gönderdiği talepten açılıyor: ${esc(b.fromPortal.rooms || '')}. Otel ve odaları seçip kaydedin.</div>` : ''}
       ${b.fromTalep ? `<div class="lockbox" style="background:var(--info-bg);border-color:var(--info)">Bu grup <a href="#/talepler?q=${esc(b.fromTalep.id)}">${esc(b.fromTalep.name)} talebinden</a> açılıyor. Müşteri bilgisi ve mesaj notlara kondu; otel, acente ve odaları seçip kaydedin.</div>` : ''}
       <div class="row"><h1>${isNew ? 'Yeni grup' : `Grup ${esc(b.code || '#' + b.id)}`}</h1>${isNew ? '' : statusBadge(b.status)}${+b.deleted ? '<span class="badge st-iptal">Silinmiş</span>' : ''}</div>
@@ -965,7 +1146,7 @@
 
             <h3>Ek hizmetler</h3>
             <table class="edit"><thead><tr><th>Hizmet</th><th>Açıklama</th><th>Alış</th><th>Satış</th><th>Döviz</th><th>Plan</th><th></th></tr></thead><tbody id="srvB"></tbody></table>
-            <button type="button" class="link pz" id="addSrv">+ Hizmet ekle</button>
+            <div class="row" style="gap:6px"><button type="button" class="link pz" id="addSrv">+ Hizmet ekle</button><button type="button" class="link pz" id="addTrIn">🚐 + Geliş transferi</button><button type="button" class="link pz" id="addTrOut">🚐 + Dönüş transferi</button></div>
 
             <h3>Kur</h3>
             <div class="grid-form">
@@ -1197,6 +1378,25 @@
     });
     qs('#addRoom', main).onclick = () => { rowsEl.rooms.insertAdjacentHTML('beforeend', roomRow({ room_type: 'TRPL', qty: 1 })); schedule(); };
     qs('#addFree', main).onclick = () => { rowsEl.free.insertAdjacentHTML('beforeend', freeRow({ direction: 'in', room_type: 'DBL', qty: 1 })); schedule(); };
+    // Otel + transfer: tek tıkla geliş / dönüş transferi; gün, yer, uçuş ve kişi sayısı gruptan dolar, fiyat ve firma elle
+    const addTransfer = (dir) => {
+      const hName = qs('select[name=hotel_id]', main)?.selectedOptions[0]?.textContent?.trim() || 'otel';
+      const x = b.extra || {};
+      const flight = (dir === 'in' ? x.arrival_info : x.departure_info) || '';
+      const ap = /SAW|Sabiha/i.test(flight) ? 'Sabiha Gökçen (SAW)' : 'İstanbul Havalimanı (IST)';
+      const roomPax = qsa('tr', rowsEl.rooms).reduce((a, tr) => a + (+qs('[data-k=qty]', tr)?.value || 0) * ({ SNGL: 1, DBL: 2, TWIN: 2, TRPL: 3, QUAD: 4 }[qs('[data-k=room_type]', tr)?.value] || 2), 0);
+      const pax = (b.guests || []).length || roomPax || '';
+      const tm = (flight.match(/\b([01]\d|2[0-3]):[0-5]\d\b/) || [])[0];
+      const s = { kind: 'Transfer', description: dir === 'in' ? 'Geliş transferi' : 'Dönüş transferi', currency: form.sell_cur.value,
+        service_date: dir === 'in' ? form.check_in.value : form.check_out.value, service_time: dir === 'in' && tm ? tm : '',
+        pickup: dir === 'in' ? ap + (flight ? ', ' + flight : '') : hName, dropoff: dir === 'in' ? hName : ap + (flight ? ', ' + flight : ''), pax };
+      rowsEl.srv.insertAdjacentHTML('beforeend', srvRow(s));
+      schedule();
+      const tr = rowsEl.srv.lastElementChild; const sel = tr && qs('[data-k=sell]', tr); if (sel) sel.focus();
+      toast(`${s.description} eklendi. Alış / satış fiyatını yazın; firmayı "Plan" düğmesinden seçin.`, 'ok');
+    };
+    qs('#addTrIn', main).onclick = () => addTransfer('in');
+    qs('#addTrOut', main).onclick = () => addTransfer('out');
     qs('#addSrv', main).onclick = () => { rowsEl.srv.insertAdjacentHTML('afterbegin', srvRow({ kind: '', currency: form.sell_cur.value })); schedule(); };
     qs('#suggestFree', main).onclick = async () => {
       const r = await api('contract', { hotel_id: collect().hotel_id, date: form.check_in.value });
@@ -3105,7 +3305,7 @@
     main.innerHTML = `<div class="row"><h1>Kullanıcılar</h1><span class="spacer"></span><button class="primary" id="addU">+ Kullanıcı ekle</button></div>
       <div class="small muted" style="margin-bottom:10px">Her çalışana ayrı kullanıcı açın; işlem kaydında kimin ne yaptığı bu adla görünür. Ayrılan çalışanı silmek yerine pasif yapın.</div>
       <div class="tbl-wrap"><table><thead><tr><th>Ad</th><th>Kullanıcı adı</th><th>Rol</th><th>Durum</th><th>Son giriş</th><th></th></tr></thead><tbody>
-      ${d.users.map((u) => `<tr><td>${esc(u.name)}</td><td>${esc(u.username)}</td><td>${esc(S.consts.roles[u.role] || u.role)}${u.role === 'acente' ? ' · ' + esc(u.agency_name || '?') : ''}</td><td>${+u.active ? 'Aktif' : '<span class="badge st-iptal">Pasif</span>'}</td><td>${trDT(u.last_login)}</td><td><button class="link" data-u="${u.id}">Düzenle</button></td></tr>`).join('')}
+      ${d.users.map((u) => `<tr><td>${esc(u.name)}</td><td>${esc(u.username)}</td><td>${esc(S.consts.roles[u.role] || u.role)}${u.role === 'acente' ? ' · ' + esc(u.agency_name || '?') : ''}${u.custom ? `<br><span class="small" title="${esc(u.perms.map((k) => d.perm_labels[k] || k).join('\n'))}">✎ kişiye özel yetki (${u.perms.length})</span>` : ''}</td><td>${+u.active ? 'Aktif' : '<span class="badge st-iptal">Pasif</span>'}</td><td>${trDT(u.last_login)}</td><td><button class="link" data-u="${u.id}">Düzenle</button></td></tr>`).join('')}
       </tbody></table></div>
       <h2>Roller</h2><div class="panel small">
         <b>Yönetici:</b> her şey; konfirme grubun fiyatını değiştirir, zararlı grubu onaylar, kullanıcı ekler, işlem kaydını ve yedeği görür.<br>
@@ -3113,7 +3313,8 @@
         <b>Rezervasyon:</b> grup, otel ve acente girer.<br>
         <b>Muhasebe:</b> kur ve acente bilgisi girer, her şeyi görür.<br>
         <b>Acente (portal):</b> dışarıdaki acente için. Yalnız kendi gruplarını (satış fiyatıyla), voucher ve teklifini, carisini görür ve yeni talep gönderir. Alış, kâr ve diğer acenteler görünmez.<br>
-        Alış ve satış fiyatlarını çalışan rollerinin hepsi görür.</div>`;
+        Alış ve satış fiyatlarını çalışan rollerinin hepsi görür.<br>
+        <b>Kişiye özel yetki:</b> "Düzenle"de rolün yetkilerini tek tek açıp kapatabilirsiniz (ör. bir rezervasyoncuya tekneleri kapatmak, muhasebeye talepleri açmak). Her kişi menüde ve bekleyen işlerde yalnız yetkisi olan bölümleri görür.</div>`;
     const agList = (await api('agency_names').catch(() => ({ agencies: [] }))).agencies || [];
     const form = async (u) => {
       const v = u || { role: 'operasyon', active: 1 };
@@ -3124,13 +3325,29 @@
         <label class="f" id="uAg" style="${v.role === 'acente' ? '' : 'display:none'}">Acente<select name="agency_id"><option value="">—</option>${agList.map((a) => `<option value="${a.id}" ${a.id == v.agency_id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label>
         <label class="f">${u ? 'Yeni şifre (değişmeyecekse boş)' : 'Şifre (en az 8)'}<input name="password" type="text" autocomplete="new-password"></label>
         ${u ? `<label class="chk"><input type="checkbox" name="active" ${+v.active ? 'checked' : ''}> Aktif</label>` : ''}</div>
+        <div id="uPerm" style="margin-top:10px;${v.role === 'acente' ? 'display:none' : ''}">
+          <label class="chk"><input type="checkbox" name="custom" ${v.custom ? 'checked' : ''}> <b>Kişiye özel yetki</b> <span class="small muted">(işaretli değilse rolün yetkileri geçerli)</span></label>
+          <div class="pgrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:4px 14px;margin-top:6px">${Object.entries(d.perm_labels).map(([k, t]) => `<label class="chk small"><input type="checkbox" name="p_${k}" data-p="${k}"> ${esc(t)}</label>`).join('')}</div>
+        </div>
         <p class="small muted">Şifreyi çalışana (ya da acenteye) kendiniz iletin; ilk girişte "Hesabım" sayfasından değiştirmesini isteyin.</p>`, { ok: 'Kaydet', onOpen: (bg) => {
           const rs = qs('[name=role]', bg);
-          rs.onchange = () => { qs('#uAg', bg).style.display = rs.value === 'acente' ? '' : 'none'; };
+          const cu = qs('[name=custom]', bg);
+          // Kişiye özel değilse kutucuklar rolün yetkilerini gösterir ve kilitlidir
+          const syncP = (first) => {
+            const def = d.role_perms[rs.value] || [];
+            const mine = first && v.custom ? v.perms : def;
+            qsa('[data-p]', bg).forEach((c) => { if (!cu.checked || first) c.checked = mine.includes(c.dataset.p); c.disabled = !cu.checked; });
+            qs('#uPerm', bg).style.display = rs.value === 'acente' ? 'none' : '';
+          };
+          rs.onchange = () => { qs('#uAg', bg).style.display = rs.value === 'acente' ? '' : 'none'; syncP(false); };
+          cu.onchange = () => syncP(false);
+          syncP(true);
           agencyCombo(bg, agList);
         } });
       if (!r) return;
-      try { await api('user_save', {}, Object.assign(r, u ? { id: u.id } : {})); toast('Kullanıcı kaydedildi.', 'ok'); route(); } catch (e) { toast(e.message, 'err'); }
+      const perms = r.custom ? Object.keys(d.perm_labels).filter((k) => r['p_' + k]) : (d.role_perms[r.role] || []);
+      Object.keys(r).forEach((k) => { if (k.startsWith('p_')) delete r[k]; }); delete r.custom;
+      try { await api('user_save', {}, Object.assign(r, { perms }, u ? { id: u.id } : {})); toast('Kullanıcı kaydedildi.', 'ok'); route(); } catch (e) { toast(e.message, 'err'); }
     };
     // E-posta gönderimi (otel fişleri) ayarı
     const mail = await api('mail_settings').catch(() => null);

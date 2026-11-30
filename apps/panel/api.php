@@ -21,6 +21,7 @@ require __DIR__ . '/lib/portal.php';
 require __DIR__ . '/lib/otobus.php';
 require __DIR__ . '/lib/tekne.php';
 require __DIR__ . '/lib/fatura.php';
+require __DIR__ . '/lib/bekleyen.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -50,7 +51,7 @@ try {
         if ($u && empty($_SESSION['egitim'])) { try { $ys = hotels_stars_pending(); if ($ys) error_log('yildiz-semt: ' . json_encode(['stars' => $ys['stars'], 'region' => $ys['region'], 'missing' => count($ys['missing'])])); } catch (Throwable $e) { error_log('yildiz-semt: ' . $e->getMessage()); } }
         out([
             'csrf' => $_SESSION['csrf'], 'setup' => !users_exist(),
-            'user' => $u ? ['id' => (int)$u['id'], 'name' => $u['name'], 'username' => $u['username'], 'role' => $u['role'], 'role_name' => ROLES[$u['role']], 'perms' => PERMS[$u['role']]] : null,
+            'user' => $u ? ['id' => (int)$u['id'], 'name' => $u['name'], 'username' => $u['username'], 'role' => $u['role'], 'role_name' => ROLES[$u['role']], 'perms' => user_perms($u)] : null,
             'egitim' => !empty($_SESSION['egitim']),
             'consts' => ['room_types' => ROOM_TYPES, 'statuses' => STATUSES, 'currencies' => CURRENCIES, 'roles' => ROLES, 'pp_mult' => PP_MULT, 'locked' => LOCKED_STATUSES],
         ]);
@@ -114,6 +115,15 @@ try {
                 if ($to <= $from || nights_between($from, $to) > 120) throw new ApiError('En fazla 120 günlük aralık seçilebilir.');
                 $firma = ($_GET['firma'] ?? '') === 'yok' ? -1 : ((int)($_GET['firma'] ?? 0) ?: null);
                 out(['rows' => operasyon_liste($from, $to, (string)($_GET['q'] ?? ''), $firma), 'from' => $from, 'to' => $to]);
+            case 'bekleyenler':
+                out(bekleyenler((int)($_GET['gun'] ?? 14), array_filter(explode(',', (string)($_GET['only'] ?? '')))));
+            case 'bekleyen_sayilar':
+                out(['counts' => bekleyenler(14)['counts']]);
+            case 'transferler':
+                $from = clean_date($_GET['from'] ?? '') ?: date('Y-m-d');
+                $to = clean_date($_GET['to'] ?? '') ?: date_add_days($from, 7);
+                if ($to <= $from || nights_between($from, $to) > 370) throw new ApiError('En fazla 1 yıllık aralık seçilebilir.');
+                out(transfer_liste($from, $to, (string)($_GET['q'] ?? ''), (string)($_GET['durum'] ?? '')) + ['from' => $from, 'to' => $to]);
             case 'otobus_firmalar':
                 $from = clean_date($_GET['from'] ?? '') ?: date('Y-m-01');
                 $to = clean_date($_GET['to'] ?? '') ?: date('Y-m-01', strtotime('+1 month'));
@@ -298,7 +308,10 @@ try {
                 out(['rows' => $rows, 'users' => array_column(q_all('SELECT DISTINCT user_name FROM audit_log WHERE user_name IS NOT NULL ORDER BY user_name'), 'user_name')]);
             case 'users':
                 need('users');
-                out(['users' => q_all('SELECT u.id, u.username, u.name, u.role, u.agency_id, a.name AS agency_name, u.active, u.created_at, u.last_login FROM users u LEFT JOIN agencies a ON a.id = u.agency_id ORDER BY u.active DESC, u.name', [], db_main())]);
+                $us = q_all('SELECT u.id, u.username, u.name, u.role, u.agency_id, a.name AS agency_name, u.active, u.created_at, u.last_login, u.perms AS perms_json FROM users u LEFT JOIN agencies a ON a.id = u.agency_id ORDER BY u.active DESC, u.name', [], db_main());
+                foreach ($us as &$x) { $x['custom'] = !empty($x['perms_json']); $x['perms'] = user_perms($x + ['perms' => $x['perms_json']]); unset($x['perms_json']); }
+                unset($x);
+                out(['users' => $us, 'perm_labels' => PERM_LABELS, 'role_perms' => array_diff_key(PERMS, ['acente' => 1])]);
             case 'notes':
                 out(['notes' => notes_list(!empty($_GET['all']))]);
             case 'talepler':
@@ -416,6 +429,8 @@ try {
             out(otel_odeme_kaydet($in));
         case 'otel_odeme_sil':
             out(otel_odeme_sil((int)($in['id'] ?? 0)));
+        case 'voucher_isaret':
+            out(voucher_isaretle($in));
         case 'operasyon_kaydet':
             out(operasyon_kaydet($in));
         case 'otobus_firma_kaydet':
@@ -547,21 +562,30 @@ try {
                 $agencyId = clean_int($in['agency_id'] ?? null);
                 if (!$agencyId || !q_one('SELECT id FROM agencies WHERE id = ?', [$agencyId], db_main())) throw new ApiError('Acente portalı kullanıcısı için acenteyi seçin.');
             }
+            // Kişi başı yetki: gönderilmezse ya da rolün yetkileriyle aynıysa rol geçerli (perms boş)
+            $permsJson = null;
+            if ($role !== 'acente' && isset($in['perms']) && is_array($in['perms'])) {
+                $pp = array_values(array_intersect(array_keys(PERM_LABELS), $in['perms']));
+                $rp = PERMS[$role] ?? [];
+                sort($pp); $rs = $rp; sort($rs);
+                if ($pp !== $rs) $permsJson = json_encode($pp);
+                if ($id === (int)$u['id'] && !in_array('users', $pp, true)) throw new ApiError('Kendi "Kullanıcılar ve yetkiler" yetkinizi kaldıramazsınız.');
+            }
             // Şifre ve diğer kontroller kayıttan önce: hata varsa hiçbir şey değişmez
             if ($id && !empty($in['password']) && ($e = validate_password((string)$in['password']))) throw new ApiError($e);
             if ($id) {
-                $old = q_one('SELECT id, username, name, role, agency_id, active FROM users WHERE id = ?', [$id], db_main());
+                $old = q_one('SELECT id, username, name, role, agency_id, active, perms FROM users WHERE id = ?', [$id], db_main());
                 if (!$old) throw new ApiError('Kullanıcı bulunamadı.', 404);
                 if ($id === (int)$u['id'] && ($role !== 'yonetici' || !$active)) throw new ApiError('Kendi yönetici yetkinizi kaldıramazsınız.');
-                q('UPDATE users SET name = ?, role = ?, agency_id = ?, active = ? WHERE id = ?', [$name, $role, $agencyId, $active, $id], db_main());
+                q('UPDATE users SET name = ?, role = ?, agency_id = ?, active = ?, perms = ? WHERE id = ?', [$name, $role, $agencyId, $active, $permsJson, $id], db_main());
                 if (!empty($in['password'])) q('UPDATE users SET pass_hash = ? WHERE id = ?', [password_hash($in['password'], PASSWORD_DEFAULT), $id], db_main());
-                audit('user', $id, 'guncelle', "Kullanıcı güncellendi: $name (" . ROLES[$role] . ')' . (!empty($in['password']) ? ', şifre yenilendi' : '') . (!$active ? ', pasif' : ''), $old, ['name' => $name, 'role' => $role, 'active' => $active], db_main());
+                audit('user', $id, 'guncelle', "Kullanıcı güncellendi: $name (" . ROLES[$role] . ')' . (!empty($in['password']) ? ', şifre yenilendi' : '') . (!$active ? ', pasif' : '') . ($permsJson ? ', kişiye özel yetki' : ''), $old, ['name' => $name, 'role' => $role, 'active' => $active, 'perms' => $permsJson], db_main());
             } else {
                 $user = mb_strtolower(clean_str($in['username'] ?? '', 60) ?? '');
                 if (!preg_match('/^[a-z0-9._-]{3,60}$/', $user)) throw new ApiError('Kullanıcı adı en az 3 karakter; yalnız küçük harf, rakam, nokta, tire.');
                 if (q_one('SELECT id FROM users WHERE username = ?', [$user], db_main())) throw new ApiError('Bu kullanıcı adı alınmış.');
                 if ($e = validate_password((string)($in['password'] ?? ''))) throw new ApiError($e);
-                q('INSERT INTO users (username, name, pass_hash, role, agency_id, active, created_at) VALUES (?,?,?,?,?,?,?)', [$user, $name, password_hash($in['password'], PASSWORD_DEFAULT), $role, $agencyId, $active, now()], db_main());
+                q('INSERT INTO users (username, name, pass_hash, role, agency_id, active, created_at, perms) VALUES (?,?,?,?,?,?,?,?)', [$user, $name, password_hash($in['password'], PASSWORD_DEFAULT), $role, $agencyId, $active, now(), $permsJson], db_main());
                 $id = (int)db_main()->lastInsertId();
                 audit('user', $id, 'ekle', "Kullanıcı eklendi: $name (" . ROLES[$role] . ')', null, null, db_main());
             }

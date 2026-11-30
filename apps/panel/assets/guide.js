@@ -17,7 +17,7 @@ window.LX_GUIDE = {
         <p>Panele kendi kullanıcı adınız ve şifrenizle girin. <b>Şifrenizi kimseyle paylaşmayın</b>; panelde yapılan her değişikliğin yanında giren kişinin adı yazar. Başkasının hesabıyla yapılan iş, onun yapmış gibi görünür.</p>
         <p>Üstteki menü:</p>
         <ul>
-          <li><b>Oteller:</b> ana ekran, otel kartları.</li>
+          <li><b>Rezervasyonlar:</b> ana ekran. <b>Otel</b> sekmesinde otel kartları, <b>Transfer</b> sekmesinde grupların transferleri (firması atanmamışlar kırmızı).</li>
           <li><b>Acenteler:</b> çalıştığımız acenteler, her birinin grupları ve toplam satışı.</li>
           <li><b>Kurlar:</b> ofisin elle girdiği EUR/TL ve USD/TL kuru.</li>
           <li><b>Otel listesi:</b> otel ekleme, sözleşme fiyatları ve kontenjanlar.</li>
