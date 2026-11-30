@@ -96,6 +96,8 @@ function lx_migrate(PDO $pdo, bool $withUsers): void {
         $tables['users'] = "id $pk, username VARCHAR(60) NOT NULL UNIQUE, name VARCHAR(120) NOT NULL, pass_hash VARCHAR(255) NOT NULL, role VARCHAR(20) NOT NULL, active INT NOT NULL DEFAULT 1, created_at VARCHAR(19) NULL, last_login VARCHAR(19) NULL";
         $tables['login_attempts'] = "id $pk, ip VARCHAR(64) NOT NULL, username VARCHAR(60) NULL, at VARCHAR(19) NOT NULL";
         // Site taleplerine yapılan işlemler (e-posta cevabı, gruba çevirme); talepler sitenin kendi veritabanında
+        // "Beni hatırla": telefon / bilgisayar başına kalıcı giriş anahtarı (yalnız özeti saklanır)
+        $tables['user_devices'] = "id $pk, user_id INT NOT NULL, token_hash VARCHAR(64) NOT NULL, device VARCHAR(160) NULL, ip VARCHAR(64) NULL, created_at VARCHAR(19) NOT NULL, last_seen VARCHAR(19) NULL, expires_at VARCHAR(19) NOT NULL, revoked INT NOT NULL DEFAULT 0";
         $tables['talep_log'] = "id $pk, request_id VARCHAR(24) NOT NULL, kind VARCHAR(10) NOT NULL, booking_id INT NULL, to_addr VARCHAR(500) NULL, cc VARCHAR(500) NULL, subject VARCHAR(255) NULL, body $txt NULL, ok INT NOT NULL DEFAULT 1, error VARCHAR(500) NULL, user_id INT NULL, user_name VARCHAR(120) NULL, at VARCHAR(19) NOT NULL";
     }
     $tables['hotels'] = "id $pk, name VARCHAR(160) NOT NULL, stars INT NULL, region VARCHAR(60) NULL, address VARCHAR(255) NULL, contacts $txt NULL, email VARCHAR(255) NULL, notes $txt NULL, active INT NOT NULL DEFAULT 1, $meta";
@@ -134,6 +136,10 @@ function lx_migrate(PDO $pdo, bool $withUsers): void {
     $tables['boat_guests'] = "id $pk, boat_booking_id INT NOT NULL, name VARCHAR(160) NOT NULL, nationality VARCHAR(60) NULL, passport VARCHAR(40) NULL, note VARCHAR(255) NULL";
     $tables['boat_payments'] = "id $pk, firm_id INT NOT NULL, pay_date VARCHAR(10) NOT NULL, amount DECIMAL(14,2) NOT NULL, currency VARCHAR(3) NOT NULL, method VARCHAR(30) NULL, note VARCHAR(255) NULL, deleted INT NOT NULL DEFAULT 0, $meta";
     $tables['boat_sends'] = "id $pk, firm_id INT NOT NULL, date_from VARCHAR(10) NOT NULL, date_to VARCHAR(10) NOT NULL, channel VARCHAR(10) NOT NULL, to_addr VARCHAR(500) NULL, jobs INT NOT NULL DEFAULT 0, ok INT NOT NULL DEFAULT 0, error VARCHAR(500) NULL, user_id INT NULL, user_name VARCHAR(120) NULL, at VARCHAR(19) NOT NULL";
+    // Basit fatura (iç fatura): numara sırayla verilir, kalemler kesildiği andaki hâliyle saklanır; iptal edilir ama silinmez
+    $tables['invoices'] = "id $pk, inv_no VARCHAR(40) NOT NULL, inv_date VARCHAR(10) NOT NULL, booking_id INT NULL, agency_id INT NULL, bill_to $txt NULL, currency VARCHAR(3) NOT NULL, total DECIMAL(14,2) NOT NULL, totals $txt NULL, try_total DECIMAL(14,2) NULL, eur_try DECIMAL(12,4) NULL, usd_try DECIMAL(12,4) NULL, items $txt NULL, info $txt NULL, note VARCHAR(255) NULL, status VARCHAR(10) NOT NULL DEFAULT 'aktif', cancel_reason VARCHAR(255) NULL, $meta";
+    // Panel ayarları (fatura şirket bilgileri, numara öneki)
+    $tables['settings'] = "k VARCHAR(60) NOT NULL PRIMARY KEY, v $txt NULL, updated_by INT NULL, updated_at VARCHAR(19) NULL";
     $tables['mail_log'] = "id $pk, booking_id INT NOT NULL, kind VARCHAR(20) NOT NULL, state VARCHAR(20) NULL, to_addr VARCHAR(500) NOT NULL, cc VARCHAR(500) NULL, subject VARCHAR(255) NULL, ok INT NOT NULL DEFAULT 0, error VARCHAR(500) NULL, user_id INT NULL, user_name VARCHAR(120) NULL, at VARCHAR(19) NOT NULL";
     $tables['audit_log'] = "id $pk, at VARCHAR(19) NOT NULL, user_id INT NULL, user_name VARCHAR(120) NULL, ip VARCHAR(64) NULL, entity VARCHAR(30) NOT NULL, entity_id INT NULL, action VARCHAR(30) NOT NULL, summary VARCHAR(255) NULL, old_json $txt NULL, new_json $txt NULL";
 
@@ -190,6 +196,8 @@ function lx_migrate(PDO $pdo, bool $withUsers): void {
         'ix_bbook_day' => 'boat_bookings(service_date)',
         'ix_bguest_book' => 'boat_guests(boat_booking_id)',
         'ix_btpay_firm' => 'boat_payments(firm_id, pay_date)',
+        'ix_inv_book' => 'invoices(booking_id)',
+        'ix_inv_date' => 'invoices(inv_date)',
     ];
     foreach ($idx as $n => $def) {
         try {

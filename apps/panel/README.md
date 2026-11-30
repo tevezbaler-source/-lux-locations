@@ -124,3 +124,13 @@ Kullanıcıları listeler; kullanıcı adını, istenirse yeni kullanıcı adın
 | `lib/sample.php` | Eğitim bölümünün örnek verileri |
 | `tools/backup.php` | Gece yedeği (zamanlanmış görev) |
 | `tools/aktar-mysql.php` | PC verisini (SQLite) sunucu MySQL'ine bir kez aktarma |
+
+## Telefondan kullanım (uygulama gibi)
+
+- Panel telefonda açılınca altta 5 düğmeli menü çıkar (Talepler, Oteller, Yeni grup, Raporlar, Menü). Tablolar kart kart görünür.
+- **Ana ekrana ekleme:** Menü → "Telefona uygulama olarak yükle". Android/Chrome doğrudan yükler; iPhone'da Safari → Paylaş → Ana Ekrana Ekle. (`manifest.json`, `sw.js`, `assets/icon-*.png`)
+- **Beni hatırla:** girişte işaretliyse cihaz 30 gün şifre sormaz (`user_devices` tablosu, `LXREM` çerezi). Hesabım → "Hatırlanan cihazlar"dan tek tek ya da hepsi kapatılır.
+- **PDF:** voucher, oda talep fişi, teklif ve fatura "PDF indir / paylaş" ile telefonda dosya olur; Paylaş menüsünden WhatsApp/e-posta. (`assets/pdf.js`, `assets/pdfkit/` içinde html2canvas ve jsPDF, MIT lisanslı)
+- **Grup sayfası → Hızlı işlemler:** otele e-posta, konfirme, voucher PDF, fatura oluştur.
+- **Basit fatura:** `invoices` tablosu, numara `ÖNEK-YIL-0001` (Faturalar → Fatura ayarları). Silinmez, iptal edilir. Resmi e-fatura yine EDM'den.
+- **Raporlar → Girişler / Acente rezervasyonları:** hazır hafta seçimleri, Excel. Rezervasyon rolü de görür; tutarlar yalnız rapor/cari yetkisiyle.

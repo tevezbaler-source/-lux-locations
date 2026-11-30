@@ -186,7 +186,7 @@
       ${setup ? '<label class="f">Ad soyad<input name="name" required></label>' : ''}
       <label class="f">Kullanıcı adı<input name="username" autocomplete="username" required autocapitalize="none"></label>
       <label class="f">Şifre<input name="password" type="password" autocomplete="${setup ? 'new-password' : 'current-password'}" required></label>
-      ${setup ? '<div class="small muted">Kullanıcı adı: küçük harf, Türkçe karakter ve boşluk olmadan (ör. ogun). Şifre en az 8 karakter.</div>' : ''}
+      ${setup ? '<div class="small muted">Kullanıcı adı: küçük harf, Türkçe karakter ve boşluk olmadan (ör. ogun). Şifre en az 8 karakter.</div>' : '<label class="chk"><input type="checkbox" name="remember" checked> Beni bu cihazda hatırla (30 gün)</label><div class="small muted" style="margin-top:-6px">Ortak kullanılan bilgisayarda işareti kaldırın.</div>'}
       <div class="err-msg"></div>
       <button class="primary" type="submit">${setup ? 'Hesabı oluştur ve gir' : 'Giriş'}</button>
     </form>`;
@@ -225,7 +225,7 @@
   }
 
   const NAV = [
-    ['', 'Oteller', null], ['kontenjan', 'Kontenjan', null], ['operasyon', 'Operasyon', null], ['otobus', 'Otobüs firmaları', null], ['tekneler', 'Tekneler', null], ['talepler', 'Talepler', 'talep'], ['acenteler', 'Acenteler', null], ['kurlar', 'Kurlar', null], ['raporlar', 'Raporlar', 'report'], ['odemeler', 'Otel ödemeleri', 'cari'], ['faturalar', 'Faturalar', 'cari'], ['notlar', 'Notlar', null],
+    ['', 'Oteller', null], ['kontenjan', 'Kontenjan', null], ['operasyon', 'Operasyon', null], ['otobus', 'Otobüs firmaları', null], ['tekneler', 'Tekneler', null], ['talepler', 'Talepler', 'talep'], ['acenteler', 'Acenteler', null], ['kurlar', 'Kurlar', null], ['raporlar', 'Raporlar', 'report|booking'], ['odemeler', 'Otel ödemeleri', 'cari'], ['faturalar', 'Faturalar', 'cari'], ['notlar', 'Notlar', null],
     ['otel-yonetimi', 'Otel listesi', 'hotel'], ['kullanicilar', 'Kullanıcılar', 'users'], ['kayit', 'İşlem kaydı', 'audit'], ['egitim', 'Eğitim', null],
   ];
 
@@ -234,6 +234,76 @@
   const themeSet = (t) => { document.documentElement.dataset.theme = t; try { localStorage.setItem('lx-tema', t); } catch (e) { /* yok */ } };
   document.documentElement.dataset.theme = themeGet();
 
+  /* ---------- telefon: alt menü, "Menü" sayfası, uygulamayı yükleme ---------- */
+  const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+  const isIOS = () => /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  let installEvt = null;
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; });
+  window.addEventListener('appinstalled', () => { installEvt = null; toast('Panel telefona yüklendi. Ana ekrandaki Lux Panel ikonundan açabilirsiniz.', 'ok'); });
+  async function installApp() {
+    if (isStandalone()) return toast('Panel zaten uygulama olarak açık.', 'ok');
+    if (installEvt) { installEvt.prompt(); const r = await installEvt.userChoice.catch(() => null); installEvt = null; if (r && r.outcome === 'accepted') toast('Yükleniyor…', 'ok'); return; }
+    const ios = isIOS();
+    await modal('Telefona uygulama olarak yükle', ios
+      ? `<ol class="steps"><li>Bu sayfayı <b>Safari</b>'de açın.</li><li>Alttaki <b>Paylaş</b> düğmesine dokunun (kare ve yukarı ok).</li><li><b>Ana Ekrana Ekle</b>'yi seçin, sonra <b>Ekle</b>.</li></ol><div class="small muted">Ana ekranda Lux Panel ikonu çıkar; tam ekran uygulama gibi açılır.</div>`
+      : `<ol class="steps"><li>Sağ üstteki <b>⋮</b> menüsüne dokunun.</li><li><b>Uygulamayı yükle</b> ya da <b>Ana ekrana ekle</b>'yi seçin.</li><li><b>Yükle</b>'ye dokunun.</li></ol><div class="small muted">Ana ekranda Lux Panel ikonu çıkar; tam ekran uygulama gibi açılır.</div>`, { ok: 'Tamam', cancel: '' });
+  }
+  function tabbar(cur) {
+    const cr = parseHash().params.tur;
+    const tabs = [
+      can('talep') ? ['#/talepler', 'Talepler', '📨', cur === 'talepler'] : ['#/operasyon', 'Operasyon', '🗓', cur === 'operasyon'],
+      ['#/', 'Oteller', '🏨', ['', 'otel', 'grup'].includes(cur) && parseHash().parts[1] !== 'yeni'],
+      can('booking') ? ['#/grup/yeni', 'Yeni grup', '＋', cur === 'grup' && parseHash().parts[1] === 'yeni', 'plus'] : null,
+      (can('report') || can('booking')) ? ['#/raporlar?tur=giris', 'Raporlar', '📊', cur === 'raporlar'] : ['#/notlar', 'Notlar', '📝', cur === 'notlar'],
+    ].filter(Boolean);
+    return `<nav class="tabbar" aria-label="Alt menü">${tabs.map(([h, t, i, on, c]) => `<a href="${h}" class="${on ? 'on' : ''} ${c || ''}"><span class="i">${i}</span><span>${t}</span></a>`).join('')}
+      <button type="button" id="tabMenu"><span class="i">☰</span><span>Menü</span></button></nav>`;
+  }
+  function openMenu(navCur) {
+    const bg = document.createElement('div');
+    bg.className = 'msheet-bg';
+    bg.innerHTML = `<div class="msheet" role="dialog" aria-modal="true">
+      <div class="row" style="margin-bottom:6px"><b>${esc(S.user.name)}</b><span class="small muted">${esc(S.user.role_name)}</span><span class="spacer"></span><button type="button" class="link" data-m="close" style="font-size:22px">✕</button></div>
+      ${S.egitim ? '<div class="small" style="background:var(--train);color:#fff;border-radius:10px;padding:6px 10px;margin-bottom:8px">Eğitim bölümündesiniz (örnek veriler).</div>' : ''}
+      <div class="mgrid">${NAV.filter(([, , p]) => !p || p.split('|').some(can)).map(([h, t]) => `<a href="#/${h}" class="${navCur === h ? 'on' : ''}">${t}</a>`).join('')}<a href="#/hesabim">Hesabım</a></div>
+      <div class="mact">
+        ${isStandalone() ? '' : '<button type="button" class="primary" data-m="install">📲 Telefona uygulama olarak yükle</button>'}
+        <button type="button" data-m="theme">${themeGet() === 'dark' ? '☀ Açık görünüm' : '☾ Koyu görünüm'}</button>
+        <button type="button" data-m="mode">${S.egitim ? 'Gerçek panele dön' : 'Eğitim bölümü'}</button>
+        ${S.egitim ? '<button type="button" data-m="reset">Örnek verileri baştan yükle</button>' : ''}
+        <button type="button" class="danger" data-m="out">Çıkış</button>
+      </div></div>`;
+    const close = () => bg.remove();
+    bg.addEventListener('click', (e) => {
+      if (e.target === bg || e.target.closest('a')) return close();
+      const m = e.target.closest('[data-m]'); if (!m) return;
+      const k = m.dataset.m; close();
+      if (k === 'install') installApp();
+      else if (k === 'theme') { qs('#btnTheme')?.click(); }
+      else if (k === 'mode') qs('#btnMode')?.click();
+      else if (k === 'reset') qs('#btnReset')?.click();
+      else if (k === 'out') qs('#btnOut')?.click();
+    });
+    document.body.appendChild(bg);
+  }
+  // Telefonda tablolar kart kart görünür: her hücreye sütun başlığı yazılır (CSS ::before ile gösterilir)
+  function labelTables() {
+    qsa('#main table').forEach((t) => {
+      if (t.classList.contains('bcal')) return;
+      const hs = qsa(':scope > thead th', t).map((th) => th.textContent.trim());
+      if (!hs.length) return;
+      qsa(':scope > tbody > tr', t).forEach((tr) => {
+        let i = 0;
+        Array.from(tr.children).forEach((td) => {
+          if (td.tagName === 'TD' && !td.hasAttribute('data-label') && hs[i]) td.setAttribute('data-label', hs[i]);
+          i += +(td.getAttribute('colspan') || 1);
+        });
+      });
+    });
+  }
+  let labelRaf = 0;
+  new MutationObserver(() => { if (!labelRaf) labelRaf = requestAnimationFrame(() => { labelRaf = 0; labelTables(); }); }).observe($app, { childList: true, subtree: true });
+
   function shell() {
     document.body.classList.toggle('egitim', S.egitim);
     const cur = parseHash().parts[0] || '';
@@ -241,7 +311,7 @@
     $app.innerHTML = `
       <header class="top">
         <a class="brand" href="#/">Lux Locations · Otel Paneli</a>
-        <nav>${NAV.filter(([, , p]) => !p || can(p)).map(([h, t]) => `<a href="#/${h}" class="${navCur === h ? 'on' : ''}">${t}</a>`).join('')}</nav>
+        <nav>${NAV.filter(([, , p]) => !p || p.split('|').some(can)).map(([h, t]) => `<a href="#/${h}" class="${navCur === h ? 'on' : ''}">${t}</a>`).join('')}</nav>
         <div class="qsearch"><input id="qSearch" type="search" placeholder="Ara: otel, acente, LUX kodu, misafir…" autocomplete="off" aria-label="Hızlı arama"></div>
         <div class="user"><a href="#/hesabim" style="color:#fff">${esc(S.user.name)}</a> <span style="opacity:.75">${esc(S.user.role_name)}</span>
           <button id="btnTheme" class="theme-btn" title="Açık / koyu görünüm" aria-label="Açık / koyu görünüm">${themeGet() === 'dark' ? '☀' : '☾'}</button><button id="btnMode">${S.egitim ? 'Gerçek panele dön' : 'Eğitim bölümü'}</button><button id="btnOut">Çıkış</button></div>
@@ -249,8 +319,10 @@
       ${S.egitim ? `<div class="train-bar">EĞİTİM BÖLÜMÜ: Örnek verilerle çalışıyorsunuz. Burada yaptıklarınız gerçek kayıtlara dokunmaz.
         <span class="spacer"></span><a href="#/egitim" style="color:#fff;text-decoration:underline">Eğitim rehberi</a>
         <button id="btnReset">Örnek verileri baştan yükle</button><button id="btnMode2">Gerçek panele dön</button></div>` : ''}
-      <main id="main"></main>`;
+      <main id="main"></main>
+      ${tabbar(cur)}`;
     quickSearch(qs('#qSearch'));
+    qs('#tabMenu').onclick = () => openMenu(navCur);
     qs('#btnTheme').onclick = (e) => { const t = themeGet() === 'dark' ? '' : 'dark'; themeSet(t); e.currentTarget.textContent = t === 'dark' ? '☀' : '☾'; };
     qs('#btnOut').onclick = async () => { await api('logout', {}, {}); await loadSession(); A.log = []; A.status = null; asstToggle(false).catch(() => {}); asstHide(); stopPoll(); renderLogin(); };
     const toggle = async () => {
@@ -612,6 +684,74 @@
 
   /* ================= GRUP FORMU ================= */
   /* ---------- Misafir listesi ve belgeler (voucher, otel talep fişi) ---------- */
+  /* ---------- Grup sayfasının üstünde hızlı işlemler: otele oda talebi, konfirme, voucher, fatura ---------- */
+  const fileCode = (b) => String(b.code || 'grup' + b.id).replace(/[^A-Za-z0-9-]/g, '');
+  const pdfOf = (url, name) => { if (window.LXPDF) window.LXPDF.fromUrl(url, name); else window.open(url, '_blank'); };
+  function quickFlow(el, b, main) {
+    if (!el) return;
+    const sent = (b.mail_log || []).find((l) => +l.ok);
+    const confirmed = S.consts.locked.includes(b.status);
+    const doc = (t) => `belge.php?tip=${t}&id=${b.id}`;
+    const ed = can('booking');
+    const step = (n, done, title, info, btns) => `<div class="qf ${done ? 'done' : ''}"><div class="qf-h"><span class="n">${done ? '✓' : n}</span><div><b>${title}</b><div class="small muted">${info}</div></div></div><div class="qf-b">${btns}</div></div>`;
+    el.innerHTML = `<div class="panel quick-flow"><div class="row"><h3 style="margin:0">Hızlı işlemler</h3><span class="spacer"></span><span class="small muted">Telefondan da tek dokunuşla</span></div>
+      ${step(1, !!sent, 'Otele oda talebi', sent ? `${trDT(sent.at)} gönderildi · ${esc(sent.to_addr)}` : (b.hotel_email ? 'Gidecek adres: ' + esc(b.hotel_email) : 'Otelin e-postası kayıtlı değil, gönderirken yazın.'),
+        `${ed && b.status !== 'iptal' ? `<button type="button" class="primary" data-q="mail">📧 ${sent ? 'Değişikliği otele gönder' : 'Otele e-postayla gönder'}</button>` : ''}<button type="button" data-q="pdf" data-u="${doc('talep')}" data-n="Oda-talep-${fileCode(b)}.pdf">📄 Oda talep PDF</button>`)}
+      ${step(2, confirmed, 'Otel konfirmesi', b.hotel_conf_code ? 'Otel konfirme no: <b>' + esc(b.hotel_conf_code) + '</b>' : 'Otel konfirme numarasını aşağıdaki "Otel konfirme kodu" alanına yazın.',
+        confirmed ? statusBadge(b.status) : (ed && b.status !== 'iptal' ? '<button type="button" class="ok" data-q="conf">✓ Konfirme et</button>' : statusBadge(b.status)))}
+      ${step(3, false, 'Acenteye voucher', confirmed ? 'PDF olarak WhatsApp ya da e-postayla paylaşın.' : 'Konfirme olmadan voucher "TASLAK" damgalı çıkar.',
+        `<button type="button" class="${confirmed ? 'wa' : ''}" data-q="pdf" data-u="${doc('voucher')}" data-n="Voucher-${fileCode(b)}.pdf">🎫 Voucher PDF / paylaş</button><button type="button" data-q="pdf" data-u="${doc('teklif')}" data-n="Teklif-${fileCode(b)}.pdf">Teklif PDF</button>`)}
+      <div id="qfInv">${step(4, false, 'Fatura', 'Yükleniyor…', '')}</div></div>`;
+    const invBox = qs('#qfInv', el);
+    const loadInv = async () => {
+      let rows = [];
+      try { rows = (await api('grup_faturalari', { id: b.id })).rows || []; } catch (e) { /* yetki yok */ }
+      const act = rows.find((r) => r.status === 'aktif');
+      const sum = (r) => Object.entries(r.totals || {}).map(([c, v]) => money(v, c)).join(' + ');
+      const old = rows.filter((r) => r.status === 'iptal').map((r) => `<div class="small muted">İptal: ${esc(r.inv_no)} · ${esc(r.cancel_reason || '')}</div>`).join('');
+      if (act) {
+        invBox.innerHTML = step(4, true, 'Fatura', `<b>${esc(act.inv_no)}</b> · ${trDate(act.inv_date)} · ${sum(act)}${old}`,
+          `<button type="button" class="primary" data-q="pdf" data-u="fatura.php?fno=${act.id}" data-n="Fatura-${esc(act.inv_no)}.pdf">🧾 Fatura PDF / paylaş</button>${can('cari') || can('users') ? `<button type="button" class="danger" data-q="invcancel" data-id="${act.id}" data-no="${esc(act.inv_no)}">İptal et</button>` : ''}`);
+      } else {
+        invBox.innerHTML = step(4, false, 'Fatura', (confirmed ? 'Bu grup için henüz fatura yok. Sıradaki numarayla kayda geçer, raporlarda görünür.' : 'Grup konfirme olunca fatura oluşturulur.') + old,
+          `${confirmed && (ed || can('cari')) ? '<button type="button" class="primary" data-q="invnew">🧾 Fatura oluştur</button>' : ''}${can('cari') || ed ? `<button type="button" data-q="pdf" data-u="fatura.php?id=${b.id}" data-n="Proforma-${fileCode(b)}.pdf">Proforma PDF</button>` : ''}`);
+      }
+    };
+    loadInv();
+    el.addEventListener('click', async (e) => {
+      const x = e.target.closest('[data-q]'); if (!x) return;
+      const q = x.dataset.q;
+      if (q === 'pdf') return pdfOf(x.dataset.u, x.dataset.n);
+      if (q === 'mail') {
+        const ms = qs('#mSend', main); if (!ms) return;
+        const bx = qs('#mBox', main);
+        if (bx && bx.style.display === 'none') ms.click();
+        (bx || ms).scrollIntoView({ behavior: 'smooth', block: 'start' });
+        setTimeout(() => { const t = qs('#mTo', main); if (t && !t.value) t.focus(); }, 400);
+        return;
+      }
+      if (q === 'conf') { const bc = qs('#btnConf', main); if (bc) bc.click(); return; }
+      if (q === 'invnew') {
+        const r = await modal('Fatura oluştur', `<div>Grup <b>${esc(b.code || '#' + b.id)}</b> için acenteye fatura kesilecek ve sıradaki numarayla kayda geçecek. Kalemler grubun şu anki satış fiyatlarından alınır.</div>
+          <label class="f" style="margin-top:10px">Fatura tarihi<input type="date" name="date" value="${today()}"></label>
+          <label class="f" style="margin-top:8px">Not (isteğe bağlı, faturada görünür)<input name="note" maxlength="200"></label>`, { ok: 'Faturayı oluştur' });
+        if (!r) return;
+        try {
+          const res = await api('fatura_olustur', {}, { booking_id: b.id, date: r.date, note: r.note });
+          toast(`Fatura ${res.inv_no} oluşturuldu.`, 'ok');
+          await loadInv();
+          pdfOf(`fatura.php?fno=${res.id}`, `Fatura-${res.inv_no}.pdf`);
+        } catch (er) { toast(er.message, 'err'); }
+        return;
+      }
+      if (q === 'invcancel') {
+        const r = await modal(`Fatura ${x.dataset.no} iptal`, '<label class="f">İptal nedeni<input name="reason" required placeholder="ör. tutar değişti, yeniden kesilecek"></label><div class="small muted" style="margin-top:6px">Fatura silinmez, "iptal" olarak kalır. Sonra yenisini oluşturabilirsiniz.</div>', { ok: 'İptal et', danger: true });
+        if (!r) return;
+        try { await api('fatura_iptal', {}, { id: +x.dataset.id, reason: r.reason }); toast('Fatura iptal edildi.', 'ok'); loadInv(); } catch (er) { toast(er.message, 'err'); }
+      }
+    });
+  }
+
   function guestSection(el, b) {
     const RT = S.consts.room_types;
     const PAX = [['ADL', 'Yetişkin'], ['CHD', 'Çocuk'], ['INF', 'Bebek']];
@@ -629,9 +769,9 @@
     el.innerHTML = `<h2>Misafirler ve belgeler</h2>
       <div class="panel">
         <div class="row" style="margin-bottom:8px"><span class="muted small">İsim listesi, varış-dönüş ve notlar konfirme sonrası da düzenlenebilir. Belgeler yeni sekmede açılır, oradan yazdırıp PDF kaydedebilirsiniz.</span><span class="spacer"></span>
-          <a class="btn" href="${docUrl('talep')}" target="_blank" rel="noopener">Otel talep fişi</a>
+          <a class="btn" href="${docUrl('talep')}" target="_blank" rel="noopener">Otel talep fişi</a><button type="button" class="btn" data-pdfu="${docUrl('talep')}" data-pdfn="Oda-talep-${fileCode(b)}.pdf" title="PDF indir / paylaş">PDF</button>
           ${ed ? '<button type="button" class="btn" id="mSend">Otele e-postayla gönder</button>' : ''}
-          <a class="btn primary" href="${docUrl('voucher')}" target="_blank" rel="noopener">Voucher</a>
+          <a class="btn primary" href="${docUrl('voucher')}" target="_blank" rel="noopener">Voucher</a><button type="button" class="btn" data-pdfu="${docUrl('voucher')}" data-pdfn="Voucher-${fileCode(b)}.pdf" title="PDF indir / paylaş">PDF</button>
           <a class="btn" href="${docUrl('teklif')}" target="_blank" rel="noopener" title="Acenteye fiyat teklifi (alış fiyatı görünmez)">Teklif (acenteye)</a>
           ${can('cari') ? `<a class="btn" href="fatura.php?id=${b.id}" target="_blank" rel="noopener">Fatura taslağı</a>` : ''}</div>
         <div id="mBox" style="display:none" class="panel"></div>
@@ -653,6 +793,7 @@
         <div id="gPasteBox" style="display:none;margin-top:8px"><label class="f">Her satıra bir isim yazın ya da Excel / WhatsApp'tan yapıştırın. Odalara grubun oda tiplerine göre (DBL 2, TRPL 3 kişi...) sırayla yerleştirilir. Boş satır yeni odaya geçirir.<textarea id="gPasteTxt" rows="8"></textarea></label>
           <div class="row" style="margin-top:6px"><label class="small"><input type="checkbox" id="gReplace" checked> Mevcut listenin yerine koy</label><span class="spacer"></span><button type="button" class="primary" id="gPasteOk">Listeye ekle</button></div></div>` : ''}
       </div>`;
+    qsa('[data-pdfu]', el).forEach((x) => { x.onclick = () => pdfOf(x.dataset.pdfu, x.dataset.pdfn); });
     const tb = qs('#gB', el);
     if (ed) {
       historySuggest(qs('[name="contact_name"]', el), 'contact_name');
@@ -786,6 +927,7 @@
       <div class="row"><h1>${isNew ? 'Yeni grup' : `Grup ${esc(b.code || '#' + b.id)}`}</h1>${isNew ? '' : statusBadge(b.status)}${+b.deleted ? '<span class="badge st-iptal">Silinmiş</span>' : ''}</div>
       ${!isNew ? `<div class="small muted">Açan: ${esc(b.created_by_name || (b.created_by ? '—' : 'Örnek veri'))} ${trDT(b.created_at)} · Son değişiklik: ${esc(b.updated_by_name || (b.updated_by ? '—' : 'Örnek veri'))} ${trDT(b.updated_at)}${b.prev ? ` · <a href="#/grup/${b.prev.id}">${esc(b.prev.agency_name)} grubundan devralındı</a>` : ''}${b.next ? ` · <a href="#/grup/${b.next.id}">${esc(b.next.agency_name)} acentesine devredildi</a>` : ''}</div>` : ''}
       <div id="remoteBanner"></div>
+      ${!isNew && !+b.deleted ? '<div id="quickSec"></div>' : ''}
       <div class="bk-layout" style="margin-top:12px">
         <form id="bf" autocomplete="off">
           ${!isNew && !locked && S.consts.locked.includes(b.status) ? `<div class="lockbox">Bu grup ${esc(S.consts.statuses[b.status])}: diğer kullanıcılar için fiyatlar kilitli. Siz yönetici olduğunuz için değiştirebilirsiniz; değişiklik kayda geçer.</div>` : ''}
@@ -906,7 +1048,7 @@
       if (ro) qsa('input, select, textarea', form).forEach((el) => { el.disabled = true; });
     };
     applyLock();
-    if (!isNew && !+b.deleted) guestSection(qs('#guestSec', main), b);
+    if (!isNew && !+b.deleted) { guestSection(qs('#guestSec', main), b); quickFlow(qs('#quickSec', main), b, main); }
 
     const collect = () => {
       const fd = {};
@@ -1283,7 +1425,71 @@
   }
 
   /* ================= RAPORLAR ================= */
+  const reportTabs = (tur) => `<div class="quick rtabs" style="margin:2px 0 12px">${[can('report') ? ['', 'Satış ve kâr'] : null, ['acente', 'Acente rezervasyonları'], ['giris', 'Girişler']].filter(Boolean)
+    .map(([k, t]) => `<a class="btn ${tur === k ? 'primary' : ''}" href="#/raporlar${k ? '?tur=' + k : ''}">${t}</a>`).join('')}</div>`;
+
+  /* Liste raporları: "Girişler" (bu hafta kim geliyor, otel konfirme mi, voucher/fatura) ve "Acente rezervasyonları" (bir haftada acente başına) */
+  async function viewListReport(main, p, tur) {
+    const t = today(), d0 = new Date(t + 'T00:00:00');
+    const mon = addDays(t, -((d0.getDay() + 6) % 7));
+    const y = d0.getFullYear(), m = d0.getMonth();
+    const first = (yy, mm) => iso(new Date(yy, mm, 1));
+    const pre = tur === 'giris'
+      ? [['Bugün', t, addDays(t, 1)], ['Yarın', addDays(t, 1), addDays(t, 2)], ['Bu hafta', mon, addDays(mon, 7)], ['Gelecek hafta', addDays(mon, 7), addDays(mon, 14)], ['Bu ay', first(y, m), first(y, m + 1)]]
+      : [['Bu hafta', mon, addDays(mon, 7)], ['Geçen hafta', addDays(mon, -7), mon], ['Gelecek hafta', addDays(mon, 7), addDays(mon, 14)], ['Bu ay', first(y, m), first(y, m + 1)], ['Geçen ay', first(y, m - 1), first(y, m)]];
+    const def = tur === 'giris' ? pre[2] : pre[0];
+    const from = p.from || def[1], to = p.to || def[2];
+    const esas = tur === 'giris' ? 'giris' : (p.esas === 'giris' ? 'giris' : 'kayit');
+    const acente = p.acente || '';
+    const set = (o) => go('#/raporlar?' + new URLSearchParams(Object.entries(Object.assign({ tur, from, to, esas, acente }, o)).filter(([, v]) => v)).toString());
+    main.innerHTML = reportTabs(tur) + '<div class="muted">Hazırlanıyor…</div>';
+    const [d, agR] = await Promise.all([api('rapor_liste', { from, to, esas, acente }), api('agency_names').catch(() => ({ agencies: [] }))]);
+    const sellTxt = (o) => o ? Object.entries(o).map(([c, v]) => money0(v, c)).join(' + ') || '—' : '';
+    const T = d.total;
+    const flag = (ok, yes, no) => `<span class="flag ${ok ? 'ok' : 'warn'}">${ok ? '✓ ' + yes : no}</span>`;
+    const card = (r) => `<a class="rcard" href="#/grup/${r.id}">
+        <div class="row" style="gap:6px"><b>${esc(r.code || '#' + r.id)}</b>${statusBadge(r.status)}<span class="spacer"></span><span class="small muted">${trDate(r.check_in)} – ${trDate(r.check_out)}</span></div>
+        <div>${esc(r.hotel)} · <span class="muted">${esc(r.agency)}</span></div>
+        <div class="small muted">${r.rooms} oda · ${r.nights} gece · ${r.pax ? r.pax + ' misafir' : 'isim listesi yok'}${d.money && r.sell ? ' · ' + sellTxt(r.sell) : ''}${esas === 'kayit' ? ' · girildi ' + trDT(r.created_at) : ''}</div>
+        <div class="row" style="gap:4px;margin-top:4px">${flag(!!r.mail_hotel, 'Otele gitti', 'Otele gitmedi')}${flag(!!r.hotel_conf, 'Konfirme no ' + esc(r.hotel_conf || ''), 'Otel konfirmesi yok')}${flag(!!r.invoice, 'Fatura ' + esc(r.invoice || ''), 'Faturasız')}</div></a>`;
+    // Girişler: güne göre
+    const byDay = {};
+    d.rows.forEach((r) => { (byDay[r.check_in] ??= []).push(r); });
+    const agOpts = agR.agencies.map((a) => `<option value="${a.id}" ${String(a.id) === String(acente) ? 'selected' : ''}>${esc(a.name)}</option>`).join('');
+    main.innerHTML = reportTabs(tur) + `
+      <div class="row"><h1>${tur === 'giris' ? 'Girişler' : 'Acente rezervasyonları'}</h1><span class="spacer"></span>
+        <a class="btn" href="api.php?a=rapor_liste_csv&from=${from}&to=${to}&esas=${esas}&acente=${acente}">Excel'e aktar</a></div>
+      <div class="small muted">${tur === 'giris' ? `Giriş tarihi ${trDate(from)} – ${trDate(addDays(to, -1))} arasındaki gruplar (iptaller hariç). Otele e-posta, otel konfirmesi ve fatura durumu her grupta görünür.`
+        : `${esas === 'kayit' ? 'Panele girildiği tarih' : 'Giriş tarihi'} ${trDate(from)} – ${trDate(addDays(to, -1))} arasındaki rezervasyonlar, acente başına (iptaller hariç).`}</div>
+      <div class="filters">
+        <div class="quick">${pre.map(([l, f, tt]) => `<button data-f="${f}" data-t="${tt}" class="${f === from && tt === to ? 'on' : ''}">${l}</button>`).join('')}</div>
+        <label class="f">Başlangıç<input type="date" id="lF" value="${from}"></label><label class="f">Bitiş (hariç)<input type="date" id="lT" value="${to}"></label>
+        ${tur === 'acente' ? `<label class="f">Tarih<select id="lE"><option value="kayit">Rezervasyonun girildiği gün</option><option value="giris" ${esas === 'giris' ? 'selected' : ''}>Otele giriş günü</option></select></label>` : ''}
+        <label class="f">Acente<select id="lA"><option value="">Hepsi</option>${agOpts}</select></label>
+      </div>
+      <div class="totals">
+        <div class="card"><div class="l">Grup</div><div class="v">${T.groups}</div></div>
+        <div class="card"><div class="l">Oda</div><div class="v">${nf0.format(T.rooms)}</div></div>
+        <div class="card"><div class="l">Oda-gece</div><div class="v">${nf0.format(T.room_nights)}</div></div>
+        <div class="card"><div class="l">Misafir</div><div class="v">${nf0.format(T.pax)}</div></div>
+        ${d.money ? `<div class="card"><div class="l">Satış</div><div class="v" style="font-size:17px">${sellTxt(T.sell)}</div></div>` : ''}
+      </div>
+      ${tur === 'acente' && !acente ? `<h2>Acentelere göre</h2><div class="tbl-wrap"><table><thead><tr><th>Acente</th><th class="num">Grup</th><th class="num">Oda</th><th class="num">Oda-gece</th><th class="num">Misafir</th>${d.money ? '<th class="num">Satış</th>' : ''}<th class="num">Faturasız</th></tr></thead><tbody>
+        ${d.agencies.map((a) => `<tr class="click" data-ag="${a.agency_id || ''}"><td><b>${esc(a.key)}</b></td><td class="num">${a.groups}</td><td class="num">${a.rooms}</td><td class="num">${nf0.format(a.room_nights)}</td><td class="num">${a.pax}</td>${d.money ? `<td class="num">${sellTxt(a.sell)}</td>` : ''}<td class="num ${a.uninvoiced ? 'neg' : ''}">${a.uninvoiced || ''}</td></tr>`).join('') || `<tr><td colspan="7" class="muted">Bu aralıkta rezervasyon yok.</td></tr>`}
+        </tbody></table></div><h2>Rezervasyonlar</h2>` : ''}
+      ${tur === 'giris'
+        ? (Object.keys(byDay).sort().map((day) => `<h2>${DOW[new Date(day + 'T00:00:00').getDay()]} ${trDate(day)} <span class="small muted">· ${byDay[day].length} grup · ${byDay[day].reduce((a, r) => a + r.rooms, 0)} oda</span></h2><div class="rcards">${byDay[day].map(card).join('')}</div>`).join('') || '<div class="empty">Bu aralıkta giriş yok.</div>')
+        : `<div class="rcards">${d.rows.map(card).join('') || '<div class="empty">Bu aralıkta rezervasyon yok.</div>'}</div>`}`;
+    qsa('.filters .quick button', main).forEach((b) => b.onclick = () => set({ from: b.dataset.f, to: b.dataset.t }));
+    const chg = () => set({ from: qs('#lF', main).value, to: qs('#lT', main).value, esas: qs('#lE', main)?.value || esas, acente: qs('#lA', main).value });
+    ['#lF', '#lT', '#lE', '#lA'].forEach((sel) => { const x = qs(sel, main); if (x) x.onchange = chg; });
+    qsa('tr[data-ag]', main).forEach((tr) => tr.onclick = () => { if (tr.dataset.ag) set({ acente: tr.dataset.ag }); });
+  }
+
   async function viewReports(main, p) {
+    const tur = p.tur || (can('report') ? '' : 'giris');
+    if (tur === 'giris' || tur === 'acente') return viewListReport(main, p, tur);
+    if (!can('report')) return viewListReport(main, p, 'giris');
     const y = new Date().getFullYear(), m = new Date().getMonth();
     const first = (yy, mm) => iso(new Date(yy, mm, 1));
     const pre = [['Bu yıl', `${y}-01-01`, `${y + 1}-01-01`], ['Geçen yıl', `${y - 1}-01-01`, `${y}-01-01`], ['Bu ay', first(y, m), first(y, m + 1)],
@@ -1298,7 +1504,7 @@
     const tbl = (rows, label, lnk) => `<div class="tbl-wrap"><table><thead><tr><th>${label}</th><th class="num">Grup</th><th class="num">Oda-gece</th><th class="num">Satış (EUR)</th><th class="num">Kâr (EUR)</th><th class="num">Kâr (TL)</th></tr></thead><tbody>
       ${rows.map((r) => `<tr><td>${lnk ? lnk(r.key) : esc(r.key)}${r.unknown ? ` <span class="small muted">(${r.unknown} hesapsız)</span>` : ''}</td><td class="num">${r.groups}</td><td class="num">${nf0.format(r.room_nights)}</td><td class="num">${money0(r.sell_eur, 'EUR')}</td><td class="num"><b class="${r.profit_eur < 0 ? 'neg' : ''}">${money0(r.profit_eur, 'EUR')}</b></td><td class="num">${money0(r.profit_try, 'TRY')}</td></tr>`).join('') || `<tr><td colspan="6" class="muted">Bu aralıkta grup yok.</td></tr>`}
       </tbody></table></div>`;
-    main.innerHTML = `<div class="row"><h1>Raporlar</h1><span class="spacer"></span><a class="btn" href="api.php?a=rapor_csv&from=${from}&to=${to}&kapsam=${kapsam}">Excel'e aktar</a></div>
+    main.innerHTML = reportTabs('') + `<div class="row"><h1>Raporlar</h1><span class="spacer"></span><a class="btn" href="api.php?a=rapor_csv&from=${from}&to=${to}&kapsam=${kapsam}">Excel'e aktar</a></div>
       <div class="small muted">Giriş tarihi ${trDate(from)} – ${trDate(addDays(to, -1))} arasındaki gruplar. ${kapsam === 'hepsi' ? 'Teklif ve opsiyonlar dahil (iptaller hariç).' : 'Yalnız konfirme, konaklamada ve kapanmış gruplar.'} Kur girilmemiş ya da fiyatı eksik gruplar toplamlara katılmaz.</div>
       <div class="filters">
         <div class="quick">${pre.map(([l, f, t]) => `<button data-f="${f}" data-t="${t}" class="${f === from && t === to ? 'on' : ''}">${l}</button>`).join('')}</div>
@@ -2584,8 +2790,31 @@
     const from = p.from || pre[0][1], to = p.to || pre[0][2], durum = p.durum || '';
     const set = (o) => go('#/faturalar?' + new URLSearchParams(Object.entries(Object.assign({ from, to, durum }, o)).filter(([, v]) => v)).toString());
     main.innerHTML = '<div class="muted">Yükleniyor…</div>';
-    const d = await api('faturalar', { from, to, durum });
+    const [d, inv, ist] = await Promise.all([api('faturalar', { from, to, durum }), api('fatura_kayitlari', { from, to }).catch(() => ({ rows: [], totals: {} })), api('fatura_ayar').catch(() => null)]);
+    const invSum = (o) => Object.entries(o || {}).map(([c, v]) => money(v, c)).join(' + ') || '—';
+    const invHtml = `<h2>Panelden kesilen faturalar <span class="small muted">(fatura tarihi bu aralıkta · ${inv.rows.filter((r) => r.status === 'aktif').length} fatura · ${invSum(inv.totals)})</span></h2>
+      <div class="tbl-wrap" style="margin-bottom:8px"><table><thead><tr><th>Fatura no</th><th>Tarih</th><th>Acente</th><th>Grup</th><th class="num">Tutar</th><th class="num">TL karşılığı</th><th>Kesen</th><th></th></tr></thead><tbody>
+      ${inv.rows.map((r) => `<tr class="${r.status === 'iptal' ? 'unplanned' : ''}"><td class="nowrap"><b>${esc(r.inv_no)}</b>${r.status === 'iptal' ? ' <span class="badge st-iptal">İptal</span>' : ''}</td><td class="nowrap">${trDate(r.inv_date)}</td>
+        <td>${r.agency_id ? `<a href="#/acente/${r.agency_id}">${esc(r.agency || '')}</a>` : ''}</td><td>${r.booking_id ? `<a href="#/grup/${r.booking_id}">${esc(r.info.code || '#' + r.booking_id)}</a>` : ''}<div class="small muted">${esc(r.info.hotel || '')}</div></td>
+        <td class="num">${invSum(r.totals)}</td><td class="num">${r.try_total === null ? '—' : money0(r.try_total, 'TRY')}</td><td class="small">${esc(r.created_by_name || '')}</td>
+        <td class="nowrap"><button class="link" data-ipdf="${r.id}" data-no="${esc(r.inv_no)}">PDF</button> <a class="small" href="fatura.php?fno=${r.id}" target="_blank" rel="noopener">Aç</a></td></tr>`).join('') || '<tr><td colspan="8" class="muted">Bu aralıkta panelden fatura kesilmemiş. Grubun sayfasındaki "Fatura oluştur" ile kesilir.</td></tr>'}
+      </tbody></table></div>
+      ${ist ? `<details class="panel" style="padding:12px 16px"><summary style="cursor:pointer"><b>Fatura ayarları</b> <span class="small muted">· sıradaki numara ${esc(ist.next_no)}${ist.co_tax_no ? '' : ' · şirket vergi bilgileri eksik'}</span></summary>
+        <form id="invSet" class="grid-form" style="margin-top:10px">
+          <label class="f">Numara öneki<input name="inv_prefix" value="${esc(ist.inv_prefix)}" maxlength="8" placeholder="LX"></label>
+          <label class="f">Şirket unvanı<input name="co_title" value="${esc(ist.co_title)}" placeholder="ör. LUX LOCATIONS TURİZM ..."></label>
+          <label class="f">Vergi dairesi<input name="co_tax_office" value="${esc(ist.co_tax_office)}"></label>
+          <label class="f">Vergi no (VKN)<input name="co_tax_no" value="${esc(ist.co_tax_no)}" inputmode="numeric"></label>
+          <label class="f">Telefon<input name="co_phone" value="${esc(ist.co_phone)}"></label>
+          <label class="f">E-posta<input name="co_email" value="${esc(ist.co_email)}"></label>
+          <label class="f wide">Adres<textarea name="co_address" rows="2">${esc(ist.co_address)}</textarea></label>
+          <label class="f wide">Banka / IBAN (faturada görünür)<textarea name="co_iban" rows="2" placeholder="ör. Garanti BBVA · EUR IBAN TR..">${esc(ist.co_iban)}</textarea></label>
+          <label class="f wide">Fatura alt notu<textarea name="inv_note" rows="2">${esc(ist.inv_note)}</textarea></label>
+          ${ist.can_edit ? '<div class="wide"><button class="primary">Kaydet</button></div>' : '<div class="wide small muted">Ayarları yönetici veya muhasebe değiştirir.</div>'}
+        </form></details>` : ''}
+      <h2>Muhasebe listesi (EDM)</h2>`;
     main.innerHTML = `<div class="row"><h1>Faturalar</h1><span class="spacer"></span><a class="btn" href="api.php?a=fatura_csv&from=${from}&to=${to}&durum=${durum}">Excel'e aktar (muhasebe / EDM için)</a></div>
+      ${invHtml}
       <div class="small muted">Çıkışı ${trDate(from)} – ${trDate(addDays(to, -1))} arasında olan konfirme grupların acenteye kesilecek tutarı (oda satışı + ek hizmetler). Resmi fatura EDM'den kesilir; kesilince numarasını buraya yazın, liste takip eder.</div>
       <div class="filters">
         <div class="quick">${pre.map(([l, f, t]) => `<button data-f="${f}" data-t="${t}" class="${f === from && t === to ? 'on' : ''}">${l}</button>`).join('')}</div>
@@ -2603,6 +2832,12 @@
     qsa('.quick button', main).forEach((b) => b.onclick = () => set({ from: b.dataset.f, to: b.dataset.t }));
     const chg = () => set({ from: qs('#iF', main).value, to: qs('#iT', main).value, durum: qs('#iD', main).value });
     ['#iF', '#iT', '#iD'].forEach((sel) => qs(sel, main).onchange = chg);
+    qsa('[data-ipdf]', main).forEach((x) => x.onclick = () => pdfOf('fatura.php?fno=' + x.dataset.ipdf, `Fatura-${x.dataset.no}.pdf`));
+    const isf = qs('#invSet', main);
+    if (isf) {
+      isf.querySelectorAll('input,textarea').forEach((i) => { if (!ist.can_edit) i.disabled = true; });
+      isf.onsubmit = async (e) => { e.preventDefault(); try { const r = await api('fatura_ayar_kaydet', {}, Object.fromEntries(new FormData(isf))); toast('Fatura ayarları kaydedildi. Sıradaki numara: ' + r.next_no, 'ok'); } catch (er) { toast(er.message, 'err'); } };
+    }
     qsa('tr[data-id]', main).forEach((tr) => {
       const btn = qs('.isave', tr);
       tr.addEventListener('input', () => { btn.disabled = false; btn.textContent = 'Kaydet'; });
@@ -2971,6 +3206,27 @@
         <button class="primary">Değiştir</button></form>`;
     const f = qs('#pw', main);
     f.onsubmit = async (e) => { e.preventDefault(); try { await api('password', {}, Object.fromEntries(new FormData(f))); toast('Şifre değişti.', 'ok'); f.reset(); } catch (er) { toast(er.message, 'err'); } };
+    if (S.user.role === 'acente') return;
+    main.insertAdjacentHTML('beforeend', `<div class="panel" style="max-width:640px"><h3 style="margin-top:0">Telefon uygulaması</h3>
+      <div class="small muted" style="margin-bottom:8px">Paneli telefonun ana ekranına ekleyince uygulama gibi tam ekran açılır. ${isStandalone() ? '<b>Şu an uygulama olarak açıksınız.</b>' : ''}</div>
+      ${isStandalone() ? '' : '<button type="button" class="primary" id="accInstall">📲 Telefona uygulama olarak yükle</button>'}</div>
+      <div class="panel" style="max-width:640px"><h3 style="margin-top:0">Hatırlanan cihazlar</h3><div class="small muted" style="margin-bottom:8px">"Beni hatırla" ile girdiğiniz telefon ve bilgisayarlar 30 gün şifre sormaz. Telefon kaybolursa buradan girişini kapatın.</div><div id="devList" class="muted">Yükleniyor…</div></div>`);
+    const ib = qs('#accInstall', main); if (ib) ib.onclick = installApp;
+    const loadDev = async () => {
+      const box = qs('#devList', main);
+      try {
+        const d = await api('cihazlar');
+        box.classList.remove('muted');
+        box.innerHTML = d.devices.length ? d.devices.map((x) => `<div class="row" style="padding:6px 0;border-bottom:1px solid var(--line)"><div><b>${esc(x.device || 'Cihaz')}</b>${x.current ? ' <span class="badge st-konfirme">Bu cihaz</span>' : ''}<div class="small muted">Son kullanım ${trDT(x.last_seen)} · ilk giriş ${trDT(x.created_at)}</div></div><span class="spacer"></span><button type="button" class="danger" data-dev="${x.id}">Girişi kapat</button></div>`).join('')
+          + (d.devices.length > 1 ? '<div style="margin-top:8px"><button type="button" class="danger" data-dev="all">Hepsinin girişini kapat</button></div>' : '')
+          : '<span class="muted">Hatırlanan cihaz yok.</span>';
+        qsa('[data-dev]', box).forEach((b) => b.onclick = async () => {
+          if (!(await confirmBox('Girişi kapat', b.dataset.dev === 'all' ? 'Bütün hatırlanan cihazlarda (bu cihaz dahil) panel yeniden şifre isteyecek.' : 'Bu cihazda panel yeniden şifre isteyecek.'))) return;
+          try { await api('cihaz_kapat', {}, { id: b.dataset.dev === 'all' ? null : +b.dataset.dev }); toast('Giriş kapatıldı.', 'ok'); loadDev(); } catch (er) { toast(er.message, 'err'); }
+        });
+      } catch (er) { box.textContent = er.message; }
+    };
+    loadDev();
   }
 
   /* ================= EĞİTİM ================= */
