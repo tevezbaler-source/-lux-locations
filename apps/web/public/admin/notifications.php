@@ -9,7 +9,31 @@ function notificationSettings(PDO $db): array {
     return $db->query('SELECT * FROM notification_settings WHERE id=1')->fetch() ?: [];
 }
 
+/**
+ * Otel panelinde Microsoft 365 (OAuth) gönderimi açıksa onun ayarı; değilse null.
+ * Panel httpdocs/panel altında; ayar dosyası panel/data/eposta.php (tarayıcıdan açılamaz).
+ */
+function graphMailSettings(): ?array {
+    $panel = dirname(__DIR__) . '/panel';
+    $f = $panel . '/data/eposta.php';
+    if (!is_file($f) || !is_file($panel . '/lib/m365.php')) return null;
+    $s = include $f;
+    if (!is_array($s) || ($s['method'] ?? '') !== 'graph') return null;
+    foreach (['user', 'tenant', 'client_id', 'secret'] as $k) if (empty($s[$k])) return null;
+    if (!defined('LX_M365')) define('LX_M365', 1);
+    require_once $panel . '/lib/m365.php';
+    return $s + ['token_file' => $panel . '/data/m365-jeton.php'];
+}
+
 function sendNotification(array $settings, string $subject, string $message): void {
+    $recipients = array_values(array_filter(preg_split('/[\s,;]+/', (string)$settings['recipient'], -1, PREG_SPLIT_NO_EMPTY),
+        fn($a) => (bool)filter_var($a, FILTER_VALIDATE_EMAIL)));
+    // Şifresiz yol: Microsoft 365 OAuth (Graph). Hesap şifresi değişse de çalışır.
+    $graph = graphMailSettings();
+    if ($graph) {
+        m365_send($graph, $graph['user'], $recipients, [], $subject, '', $message, null, $graph['token_file']);
+        return;
+    }
     foreach (['Exception','SMTP','PHPMailer'] as $file) {
         require_once __DIR__ . '/mail-lib/' . $file . '.php';
     }

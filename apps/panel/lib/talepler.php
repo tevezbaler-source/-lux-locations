@@ -114,7 +114,7 @@ function talep_reply(array $in): array {
     need('talep');
     if (!empty($_SESSION['egitim'])) throw new ApiError('Eğitim bölümündesiniz; talebe cevap gerçek panelden gönderilir.');
     $r = talep_get((string)($in['id'] ?? ''));
-    if (!mail_settings_public()['ready']) throw new ApiError('E-posta ayarı yapılmamış. Kullanıcılar sayfasındaki "E-posta gönderimi" bölümünden gönderen adresi ve şifresini girin.');
+    if (!mail_settings_public()['ready']) throw new ApiError('E-posta ayarı yapılmamış. Kullanıcılar sayfasındaki "E-posta gönderimi" bölümünü doldurun.');
     $to = mail_addr_list((string)($in['to'] ?? ''), 'Alıcı');
     if (!$to) throw new ApiError('Alıcı e-posta adresini yazın.');
     $cc = mail_addr_list((string)($in['cc'] ?? ''), 'Kopya (CC)');
@@ -162,7 +162,9 @@ function talep_notify_get(): array {
     try { $row = $db->query('SELECT recipient, sender, username, password FROM notification_settings WHERE id = 1')->fetch(); }
     catch (PDOException $e) { return $out; }
     if (!$row) return $out;
-    return ['ready' => $row['password'] !== '' && $row['username'] !== '',
+    // Microsoft 365 (OAuth) açıksa site, panelin e-posta ayarıyla gönderir; SMTP şifresi gerekmez.
+    $graph = mail_settings_public();
+    return ['ready' => ($graph['method'] === 'graph' && $graph['ready']) || ($row['password'] !== '' && $row['username'] !== ''),
         'recipients' => preg_split('/[\s,;]+/', (string)$row['recipient'], -1, PREG_SPLIT_NO_EMPTY), 'sender' => (string)$row['sender']];
 }
 
