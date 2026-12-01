@@ -66,9 +66,9 @@
   const IMZA_TR = '\n\nSaygılarımızla,\nLux Locations Tours';
   const IMZA_EN = '\n\nKind regards,\nLux Locations Tours';
   const MAIL_SABLON = [
-    { ad: 'Talep alındı · TR', konu: 'Talebiniz bize ulaştı – Lux Locations Tours',
+    { ad: 'Talep alındı · TR', stil: 'karsilama_tr', konu: 'Talebiniz bize ulaştı – Lux Locations Tours',
       metin: 'Merhabalar,\n\nÖncelikle Lux Locations Tours ailesi olarak güzel bir gün geçirmenizi dileriz. Bizleri tercih ettiğiniz için teşekkür ederiz.\n\nTalebiniz tarafımıza ulaşmış olup en kısa sürede sizlere geri dönüş sağlanacaktır.' + IMZA_TR },
-    { ad: 'Talep alındı · EN', konu: 'We have received your request – Lux Locations Tours',
+    { ad: 'Talep alındı · EN', stil: 'karsilama_en', konu: 'We have received your request – Lux Locations Tours',
       metin: 'Dear Sir/Madam,\n\nOn behalf of the Lux Locations Tours family, we wish you a wonderful day and thank you for choosing us.\n\nYour request has been received, and we will get back to you as soon as possible.' + IMZA_EN },
     { ad: 'Fiyat teklifi · TR', tablo: true, konu: 'Fiyat teklifiniz – [tarih aralığı]',
       metin: 'Merhabalar,\n\nLux Locations Tours ailesi olarak güzel bir gün geçirmenizi dileriz.\n\nTalebiniz doğrultusunda [tarih aralığı] tarihleri için hazırladığımız otel teklifimizi aşağıda bilgilerinize sunarız. Tabloda şehir, giriş-çıkış tarihleri, otel, pansiyon tipi ve tek (SNGL), çift (DBL) ve üç kişilik (TRPL) oda fiyatları yer almaktadır.\n\n[TABLO]\n\nBB: Oda + kahvaltı · HB: Oda + kahvaltı + akşam yemeği\n\nTeklifimiz [geçerlilik tarihi] tarihine kadar geçerlidir ve otellerin müsaitliğine bağlıdır. Onaylamanız hâlinde rezervasyonunuzu hemen oluşturabiliriz. Her türlü sorunuz için bize ulaşabilirsiniz.' + IMZA_TR },
@@ -2087,7 +2087,7 @@
               <label class="f">Kime<input name="to" value="${esc(o.to || '')}" placeholder="musteri@ornek.com" required></label>
               <label class="f">Kopya (CC)<input name="cc" placeholder="İsteğe bağlı, virgülle"></label>
               <div class="f wide"><span>Hazır şablon</span><div class="row" style="gap:6px;flex-wrap:wrap">${MAIL_SABLON.map((t, i) => `<button type="button" class="btn" data-sablon="${i}">${esc(t.ad)}</button>`).join('')}</div></div>
-              <label class="f wide">Konu<input name="subject" value="${esc(o.subject || '')}"></label>
+              <input type="hidden" name="stil" value=""><label class="f wide">Konu<input name="subject" value="${esc(o.subject || '')}"></label>
               <label class="f wide">Mesaj<textarea name="body" rows="10" required>${esc(o.body || '')}</textarea></label>
               <details class="f wide ft"><summary style="cursor:pointer"><b>Fiyat tablosu</b> <span class="small muted">· otelleri satır satır yazın, mailde logolu tablo olarak görünür</span></summary>
                 <div class="row" style="gap:8px;margin:8px 0;align-items:flex-end;flex-wrap:wrap">
@@ -2117,13 +2117,13 @@
         const t = topla(true); if (!t) return;
         const [b, dosyalar] = t;
         const resimler = dosyalar.filter((x) => x.type !== 'application/pdf');
-        const anahtar = JSON.stringify([b.body, b.tablo, resimler.map((x) => x.name + x.size)]);
+        const anahtar = JSON.stringify([b.body, b.tablo, b.stil, resimler.map((x) => x.name + x.size)]);
         if (anahtar === moSon) return;
         moSon = anahtar;
         if (!b.body.trim()) { ifr.srcdoc = '<p style="font:14px Arial;color:#667;padding:20px">Mesaj yazınca ya da şablon seçince mail burada görünür.</p>'; return; }
         const sira = ++moSira; moDurum.textContent = 'güncelleniyor…';
         try {
-          const r = await api('mail_onizle', {}, { body: b.body, tablo: b.tablo, files: await dosyaOku(resimler) });
+          const r = await api('mail_onizle', {}, { body: b.body, tablo: b.tablo, stil: b.stil, files: await dosyaOku(resimler) });
           if (sira !== moSira) return;
           ifr.srcdoc = r.html; moDurum.textContent = '';
         } catch (er) { if (sira === moSira) moDurum.textContent = er.message; }
@@ -2175,7 +2175,7 @@
       };
       // "Tekrarla": gönderilmiş bir mailin alıcı, konu, mesaj ve tablosunu forma geri koyar
       f._doldur = (k) => {
-        for (const n of ['to', 'cc', 'subject', 'body']) f[n].value = k[n] || '';
+        for (const n of ['to', 'cc', 'subject', 'body', 'stil']) f[n].value = k[n] || '';
         tb.innerHTML = '';
         const t = k.tablo, d = qs('details.ft', f);
         qs('[data-ft="baslik"]', f).value = t ? t.baslik || '' : '';
@@ -2186,7 +2186,7 @@
       qsa('[data-sablon]', f).forEach((sb) => sb.onclick = async () => {
         const t = MAIL_SABLON[+sb.dataset.sablon];
         if (f.body.value.trim().length > 60 && !(await confirmBox('Şablon gelsin mi?', 'Yazdığınız mesajın yerine seçtiğiniz şablon gelecek.', 'Şablonu koy'))) return;
-        f.subject.value = t.konu; f.body.value = t.metin; S.dirty = true;
+        f.subject.value = t.konu; f.body.value = t.metin; f.stil.value = t.stil || ''; S.dirty = true;
         if (t.tablo) { const d = qs('details.ft', f); d.open = true; otelYukle(); if (!tb.children.length) satirEkle(); }
         const k = f.body.value.indexOf('['); f.body.focus(); if (k >= 0) f.body.setSelectionRange(k, f.body.value.indexOf(']', k) + 1);
       });
@@ -2205,7 +2205,7 @@
         const [b, dosyalar] = t;
         if (!b.body.trim()) return toast('Önce mesajı yazın.', 'err');
         try {
-          const r = await api('mail_onizle', {}, { body: b.body, tablo: b.tablo, files: await dosyaOku(dosyalar.filter((x) => x.type !== 'application/pdf')) });
+          const r = await api('mail_onizle', {}, { body: b.body, tablo: b.tablo, stil: b.stil, files: await dosyaOku(dosyalar.filter((x) => x.type !== 'application/pdf')) });
           const w = window.open('', '_blank');
           if (!w) return toast('Önizleme penceresi açılamadı; tarayıcının açılır pencere engelini kaldırın.', 'err');
           w.document.open(); w.document.write(r.html.replace(/<body[^>]*>/, (m) => m + `<div style="font:14px Arial,sans-serif;background:#fff8e1;padding:10px 16px;border-bottom:1px solid #e0c97a"><b>Önizleme (gönderilmedi)</b> · Konu: ${esc(b.subject)} · Kime: ${esc(b.to)}${dosyalar.some((x) => x.type === 'application/pdf') ? ' · PDF ek olarak gidecek' : ''}</div>`)); w.document.close();

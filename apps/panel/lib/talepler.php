@@ -198,7 +198,7 @@ function talep_reply_files($list): array {
  * altta iletişim bilgileri. Logo da mailin içine gömülür; Outlook dışarıdan resim indirmeyi engellese de görünür.
  * Döner: [html, düz metin, mail_send için dosyalar]
  */
-function mail_kurumsal(string $body, array $files = [], ?array $tablo = null): array {
+function mail_kurumsal(string $body, array $files = [], ?array $tablo = null, string $stil = ''): array {
     $s = mail_settings();
     $e = fn(string $t) => htmlspecialchars($t, ENT_QUOTES, 'UTF-8');
     $imgs = array_values(array_filter($files, fn($f) => !empty($f['cid'])));
@@ -220,7 +220,39 @@ function mail_kurumsal(string $body, array $files = [], ?array $tablo = null): a
     $logoFile = dirname(__DIR__) . '/assets/logo.jpg';
     $logo = is_file($logoFile) ? ['name' => 'lux-locations-logo.jpg', 'type' => 'image/jpeg', 'data' => file_get_contents($logoFile), 'cid' => 'logo@lux'] : null;
     $blue = '#3a5f79';
+    $gold = '#b8925a';
     $mail = $e($s['user'] ?: 'reservation@luxlocationstours.com');
+    $sans = "'Segoe UI',Helvetica,Arial,sans-serif";
+    $serif = "Georgia,'Times New Roman',serif";
+    $ekDosya = [];
+    if (preg_match('/^karsilama_(tr|en)$/', $stil, $m)) {
+        // "Talep alındı" için özel tasarım: Boğaz fotoğrafı, büyük başlık, üç adım
+        $en = $m[1] === 'en';
+        $banner = dirname(__DIR__) . '/assets/mail-banner.jpg';
+        if (is_file($banner)) $ekDosya[] = ['name' => 'lux-locations-istanbul.jpg', 'type' => 'image/jpeg', 'data' => file_get_contents($banner), 'cid' => 'banner@lux'];
+        $baslik = $en ? 'We Have Received Your Request' : 'Talebiniz Bize Ulaştı';
+        $ust = $en ? 'THANK YOU FOR CHOOSING US' : 'BİZİ TERCİH ETTİĞİNİZ İÇİN TEŞEKKÜRLER';
+        $adim = $en ? ['Request received', 'Our team is reviewing', 'Your offer is on its way'] : ['Talebiniz alındı', 'Ekibimiz inceliyor', 'Teklifiniz size iletilecek'];
+        $pC = function (string $t) use ($e, $serif): string {
+            $out = '';
+            foreach (preg_split('/\R{2,}/u', trim($t)) as $p) if (trim($p) !== '') $out .= '<p style="margin:0 0 16px">' . nl2br($e(trim($p))) . '</p>';
+            return $out;
+        };
+        $adimHtml = '';
+        foreach ($adim as $i => $a) $adimHtml .= '<td width="33%" align="center" valign="top" style="padding:0 6px">'
+            . '<table role="presentation" cellpadding="0" cellspacing="0" align="center"><tr><td align="center" width="34" height="34" style="width:34px;height:34px;border-radius:17px;background:' . ($i === 0 ? $gold : '#ffffff') . ';border:2px solid ' . $gold . ';font:bold 15px ' . $serif . ';color:' . ($i === 0 ? '#ffffff' : $gold) . '">' . ($i === 0 ? '&#10003;' : $i + 1) . '</td></tr></table>'
+            . '<div style="margin-top:8px;font:13px/1.4 ' . $sans . ';color:#3d4b56">' . $e($a) . '</div></td>';
+        $orta = ($ekDosya ? '<tr><td style="padding:0;font-size:0;line-height:0"><img src="cid:banner@lux" width="680" alt="Istanbul" style="display:block;width:100%;max-width:680px;height:auto;border:0"></td></tr>' : '')
+            . '<tr><td align="center" style="padding:34px 40px 8px">'
+            . '<div style="font:12px/1 ' . $sans . ';letter-spacing:3px;color:' . $gold . '">' . $e($ust) . '</div>'
+            . '<div style="margin:14px 0 0;font:28px/1.25 ' . $serif . ';color:' . $blue . '">' . $e($baslik) . '</div>'
+            . '<table role="presentation" cellpadding="0" cellspacing="0" align="center" style="margin:18px auto 0"><tr><td width="60" height="2" style="width:60px;height:2px;background:' . $gold . ';font-size:0;line-height:0">&nbsp;</td></tr></table>'
+            . '</td></tr>'
+            . '<tr><td align="center" style="padding:22px 48px 6px;font:16px/1.75 ' . $serif . ';color:#33414c">' . $pC($body) . '</td></tr>'
+            . '<tr><td style="padding:10px 32px 30px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f6f1e9;border-radius:6px"><tr><td style="padding:20px 10px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>' . $adimHtml . '</tr></table></td></tr></table></td></tr>';
+    } else {
+        $orta = '<tr><td style="padding:30px 36px 14px;font-family:' . $sans . ';font-size:15px;line-height:1.65;color:#1d2730">' . $msg . '</td></tr>';
+    }
     $html = '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"></head>'
         . '<body style="margin:0;padding:0;background:#eef2f5">'
         . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#eef2f5"><tr><td align="center" style="padding:24px 12px">'
@@ -229,16 +261,16 @@ function mail_kurumsal(string $body, array $files = [], ?array $tablo = null): a
         . ($logo ? '<img src="cid:logo@lux" width="130" alt="Lux Locations &amp; Tours" style="display:block;width:130px;height:auto;border:0">' : '<span style="font:bold 22px Georgia,serif;color:#ffffff;letter-spacing:2px">LUX LOCATIONS &amp; TOURS</span>')
         . '</td></tr>'
         . '<tr><td style="height:4px;background:#c8a46a;font-size:0;line-height:0">&nbsp;</td></tr>'
-        . '<tr><td style="padding:28px 32px 14px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.6;color:#1d2730">' . $msg . '</td></tr>'
-        . '<tr><td style="padding:0 32px 26px"><table role="presentation" cellpadding="0" cellspacing="0" style="border-top:1px solid #d9e2e8;width:100%"><tr><td style="padding-top:14px;font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:1.6;color:#4a5a66">'
-        . '<b style="color:' . $blue . ';font-size:14px">Lux Locations Tours</b><br>İstanbul, Türkiye<br>'
+        . $orta
+        . '<tr><td style="padding:0 32px 26px"><table role="presentation" cellpadding="0" cellspacing="0" style="border-top:1px solid #d9e2e8;width:100%"><tr><td style="padding-top:16px;font-family:' . $sans . ';font-size:13px;line-height:1.7;color:#4a5a66">'
+        . '<span style="font:17px ' . $serif . ';color:' . $blue . '">Lux Locations Tours</span><br>İstanbul, Türkiye<br>'
         . '<a href="tel:+902125232310" style="color:#4a5a66;text-decoration:none">+90 212 523 23 10</a> · WhatsApp <a href="https://wa.me/905319000340" style="color:#4a5a66;text-decoration:none">+90 531 900 03 40</a><br>'
         . '<a href="mailto:' . $mail . '" style="color:' . $blue . '">' . $mail . '</a> · <a href="https://luxlocationstours.com" style="color:' . $blue . '">luxlocationstours.com</a>'
         . '</td></tr></table></td></tr>'
-        . '<tr><td align="center" style="background:' . $blue . ';padding:10px 24px;font-family:Arial,Helvetica,sans-serif;font-size:11px;color:#c9d6df;letter-spacing:1px">HOTELS · TOURS · TRANSFERS · EVENTS</td></tr>'
+        . '<tr><td align="center" style="background:' . $blue . ';padding:11px 24px;font-family:' . $sans . ';font-size:11px;color:#d9c3a0;letter-spacing:3px">HOTELS · TOURS · TRANSFERS · EVENTS</td></tr>'
         . '</table></td></tr></table></body></html>';
     $text .= "\n\n--\nLux Locations Tours\n+90 212 523 23 10 · WhatsApp +90 531 900 03 40\n" . ($s['user'] ?: 'reservation@luxlocationstours.com') . "\nhttps://luxlocationstours.com";
-    return [$html, $text, array_merge($logo ? [$logo] : [], $files)];
+    return [$html, $text, array_merge($logo ? [$logo] : [], $ekDosya, $files)];
 }
 
 /**
@@ -306,11 +338,12 @@ function mail_kurumsal_gonder(array $to, array $cc, string $subject, string $bod
     $files = talep_reply_files($in['files'] ?? []);
     $ekNot = $files ? "\n\n[Ekler: " . implode(', ', array_column($files, 'name')) . ']' : '';
     $tablo = mail_fiyat_tablosu($in['tablo'] ?? null);
-    [$html, $text, $mailFiles] = mail_kurumsal($body, $files, $tablo);
+    $stil = preg_match('/^karsilama_(tr|en)$/D', (string)($in['stil'] ?? '')) ? (string)$in['stil'] : '';
+    [$html, $text, $mailFiles] = mail_kurumsal($body, $files, $tablo, $stil);
     $view = $html;
     foreach ($mailFiles as $f) if (!empty($f['cid'])) $view = str_replace('cid:' . $f['cid'], 'data:' . $f['type'] . ';base64,' . base64_encode($f['data']), $view);
     $log = ['to' => implode(', ', $to), 'cc' => implode(', ', $cc), 'subject' => $subject, 'body' => mb_substr($body . ($tablo ? "\n\n" . $tablo[1] : '') . $ekNot, 0, 20000), 'view' => $view,
-        'form' => ['to' => implode(', ', $to), 'cc' => implode(', ', $cc), 'subject' => $subject, 'body' => $body, 'tablo' => is_array($in['tablo'] ?? null) ? $in['tablo'] : null,
+        'form' => ['to' => implode(', ', $to), 'cc' => implode(', ', $cc), 'subject' => $subject, 'body' => $body, 'tablo' => is_array($in['tablo'] ?? null) ? $in['tablo'] : null, 'stil' => $stil,
             'ekler' => array_column($files, 'name')]];
     try {
         mail_send($to, $cc, $subject, $html, $text, null, $mailFiles);
@@ -358,7 +391,8 @@ function mail_onizle(array $in): array {
     $body = trim((string)($in['body'] ?? ''));
     if ($body === '') throw new ApiError('Mesajı yazın.');
     $files = talep_reply_files($in['files'] ?? []);
-    [$html, , $mailFiles] = mail_kurumsal($body, $files, mail_fiyat_tablosu($in['tablo'] ?? null));
+    $stil = preg_match('/^karsilama_(tr|en)$/D', (string)($in['stil'] ?? '')) ? (string)$in['stil'] : '';
+    [$html, , $mailFiles] = mail_kurumsal($body, $files, mail_fiyat_tablosu($in['tablo'] ?? null), $stil);
     foreach ($mailFiles as $f) if (!empty($f['cid'])) $html = str_replace('cid:' . $f['cid'], 'data:' . $f['type'] . ';base64,' . base64_encode($f['data']), $html);
     return ['html' => $html];
 }
