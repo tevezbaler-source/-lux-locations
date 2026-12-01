@@ -2147,6 +2147,16 @@
         if (!baslik) { const gs = satirlar.map((x) => x.giris).filter(Boolean).sort(), cs = satirlar.map((x) => x.cikis).filter(Boolean).sort(); if (gs.length && cs.length) baslik = trDate(gs[0]) + ' - ' + trDate(cs[cs.length - 1]); }
         return { baslik, pb: qs('[data-ft="pb"]', f).value, satirlar };
       };
+      // "Tekrarla": gönderilmiş bir mailin alıcı, konu, mesaj ve tablosunu forma geri koyar
+      f._doldur = (k) => {
+        for (const n of ['to', 'cc', 'subject', 'body']) f[n].value = k[n] || '';
+        tb.innerHTML = '';
+        const t = k.tablo, d = qs('details.ft', f);
+        qs('[data-ft="baslik"]', f).value = t ? t.baslik || '' : '';
+        if (t) { qs('[data-ft="pb"]', f).value = t.pb || 'EUR'; otelYukle(); (t.satirlar || []).forEach((r) => { const tr = satirEkle(r); for (const x of qsa('[data-k]', tr)) if (r[x.dataset.k] != null) x.value = r[x.dataset.k]; geceHesap(tr); }); }
+        d.open = !!t; S.dirty = true;
+        if (k.ekler && k.ekler.length) toast('Ekler tekrar seçilmeli: ' + k.ekler.join(', '), 'warn');
+      };
       qsa('[data-sablon]', f).forEach((sb) => sb.onclick = async () => {
         const t = MAIL_SABLON[+sb.dataset.sablon];
         if (f.body.value.trim().length > 60 && !(await confirmBox('Şablon gelsin mi?', 'Yazdığınız mesajın yerine seçtiğiniz şablon gelecek.', 'Şablonu koy'))) return;
@@ -2204,7 +2214,7 @@
       : l.kind === 'grup'
       ? `<div class="small">✓ <a href="#/grup/${l.booking_id}">Grup ${esc(l.booking_code || '#' + l.booking_id)}</a> açıldı · ${esc(l.user_name || '')} ${trDT(l.at)}</div>`
       : `<details class="small" style="margin:2px 0"><summary style="cursor:pointer">${+l.ok ? '✓ E-posta gönderildi' : '<span style="color:var(--err)">✗ E-posta gönderilemedi</span>'}: ${esc(l.to_addr)}${l.cc ? ` (CC ${esc(l.cc)})` : ''} · ${esc(l.user_name || '')} ${trDT(l.at)}</summary>
-          <div style="white-space:pre-wrap;margin:4px 0 6px 14px" class="muted"><b>${esc(l.subject || '')}</b>\n${esc(l.body || '')}${l.error ? '\n' + esc(l.error) : ''}</div></details>`;
+          <div style="margin:4px 0 6px 14px">${l.view ? `<a class="btn" href="api.php?a=mail_goruntule&id=${+l.id}" target="_blank" rel="noopener">👁 Görüntüle</a>` : ''}${l.again && !ro ? ` <button type="button" class="btn" data-tekrar="${+l.id}" data-rid="${esc(l.request_id)}">↻ Tekrarla</button>` : ''}<div style="white-space:pre-wrap;margin-top:4px" class="muted"><b>${esc(l.subject || '')}</b>\n${esc(l.body || '')}${l.error ? '\n' + esc(l.error) : ''}</div></div></details>`;
     const card = (r) => {
       const digits = (r.phone || '').replace(/\D/g, '');
       const cat = d.categories[r.category] || r.category;
@@ -2283,6 +2293,23 @@
         try { const r = await api('mail_yeni_liste'); box.outerHTML = `<div>${r.rows.map(logRow).join('') || '<div class="small muted">Henüz yeni mail gönderilmedi.</div>'}</div>`; } catch (er) { box.textContent = er.message; }
       };
     }
+    main.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-tekrar]');
+      if (!b) return;
+      let k;
+      try { k = await api('mail_kayit', { id: b.dataset.tekrar }); } catch (er) { return toast(er.message, 'err'); }
+      const rid = b.dataset.rid;
+      let f;
+      if (rid && rid !== 'yeni' && (f = qs(`details[data-id="${CSS.escape(rid)}"] form.rf`, main))) {
+        qs(`details[data-id="${CSS.escape(rid)}"]`, main).open = true;
+        f.hidden = false; const rb = qs(`[data-reply="${CSS.escape(rid)}"]`, main); if (rb) rb.hidden = true;
+      } else {
+        const ymb = qs('#yeniMailBtn', main); if (ymb) ymb.click();
+        f = qs('#yeniMail form.rf', main);
+      }
+      if (!f) return;
+      f._doldur(k); f.scrollIntoView({ behavior: 'smooth', block: 'start' }); toast('Mail forma geri kondu; değiştirip tekrar gönderebilirsiniz.', 'ok');
+    });
     qsa('details[data-id] form.rf', main).forEach((f) => mailFormBind(f, {
       cancel: () => { f.hidden = true; qs(`[data-reply="${f.dataset.id}"]`, main).hidden = false; },
       send: (b) => api('talep_reply', {}, { id: f.dataset.id, ...b }),

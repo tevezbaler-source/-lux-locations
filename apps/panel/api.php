@@ -342,6 +342,10 @@ try {
                 out(talep_get((string)($_GET['id'] ?? '')));
             case 'mail_yeni_liste':
                 out(mail_yeni_liste());
+            case 'mail_kayit':
+                out(mail_kayit((int)($_GET['id'] ?? 0)));
+            case 'mail_goruntule':
+                mail_goruntule((int)($_GET['id'] ?? 0));
             case 'mail_settings':
                 need('users');
                 out(mail_settings_public());

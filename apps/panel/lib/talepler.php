@@ -54,6 +54,8 @@ function talep_list(string $durum = '', string $ara = ''): array {
         $logs = q_all('SELECT l.id, l.request_id, l.kind, l.booking_id, l.to_addr, l.cc, l.subject, l.body, l.ok, l.error, l.user_name, l.at, b.code AS booking_code
             FROM talep_log l LEFT JOIN bookings b ON b.id = l.booking_id WHERE l.request_id IN (' . implode(',', array_fill(0, count($ids), '?')) . ') ORDER BY l.id', $ids, db_main());
         foreach ($logs as $l) {
+            $l['view'] = $l['kind'] === 'mail' && is_file(mail_arsiv_dir() . '/' . (int)$l['id'] . '.html');
+            $l['again'] = $l['kind'] === 'mail' && is_file(mail_arsiv_dir() . '/' . (int)$l['id'] . '.json');
             if ($l['kind'] === 'tekne') $l['booking_code'] = q_val('SELECT code FROM boat_bookings WHERE id = ?', [$l['booking_id']], db_main());
             $rows[$pos[$l['request_id']]]['log'][] = $l;
         }
@@ -101,12 +103,50 @@ function talep_touch(string $id): void {
     if ($db) $db->prepare("UPDATE requests SET status = 'review', revision = revision + 1 WHERE id = ? AND status = 'new'")->execute([$id]);
 }
 
-function talep_log_add(string $id, string $kind, array $f): void {
+function talep_log_add(string $id, string $kind, array $f): int {
     $u = current_user();
     q('INSERT INTO talep_log (request_id, kind, booking_id, to_addr, cc, subject, body, ok, error, user_id, user_name, at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)', [
         $id, $kind, $f['booking_id'] ?? null, $f['to'] ?? null, $f['cc'] ?? null, $f['subject'] ?? null, $f['body'] ?? null,
         isset($f['ok']) ? (int)$f['ok'] : 1, $f['error'] ?? null, $u['id'] ?? null, $u['name'] ?? null, now(),
     ], db_main());
+    $logId = (int)db_main()->lastInsertId();
+    // Gönderilen mailin görüntüsü (resimler içine gömülü) sonradan "Görüntüle" ile açılır
+    if (!empty($f['view']) && $logId) {
+        $dir = mail_arsiv_dir();
+        if (is_dir($dir) || @mkdir($dir, 0775, true)) {
+            @file_put_contents("$dir/$logId.html", $f['view']);
+            // "Tekrarla" için formun kendisi (ekler hariç)
+            if (!empty($f['form'])) @file_put_contents("$dir/$logId.json", json_encode($f['form'], JSON_UNESCAPED_UNICODE));
+        }
+    }
+    return $logId;
+}
+
+function mail_arsiv_dir(): string { return dirname(__DIR__) . '/data/mail-arsiv'; }
+
+/** "Tekrarla": gönderilmiş mailin formu (alıcı, konu, mesaj, fiyat tablosu). */
+function mail_kayit(int $id): array {
+    need('talep');
+    $f = mail_arsiv_dir() . "/$id.json";
+    if ($id <= 0 || !is_file($f)) throw new ApiError('Bu mail tekrarlanamıyor; kaydı yok.', 404);
+    return json_decode((string)file_get_contents($f), true) ?: [];
+}
+
+/** Kayıtlı mail görüntüsü: kendi sekmesinde, betik çalıştırmadan açılır. */
+function mail_goruntule(int $id): void {
+    need('talep');
+    $f = mail_arsiv_dir() . "/$id.html";
+    if ($id <= 0 || !is_file($f)) throw new ApiError('Bu mailin görüntüsü kayıtlı değil (görüntü kaydı 1 Aralık 2026 sonrası gönderilen mailler için var).', 404);
+    $l = q_one('SELECT subject, to_addr, cc, user_name, at, ok FROM talep_log WHERE id = ?', [$id], db_main());
+    header('Content-Type: text/html; charset=utf-8');
+    header("Content-Security-Policy: sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'");
+    header('X-Content-Type-Options: nosniff');
+    $e = fn($v) => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
+    $bar = '<div style="font:14px Arial,sans-serif;background:#eef7ee;padding:10px 16px;border-bottom:1px solid #b9d8b9">'
+        . ($l && !(int)$l['ok'] ? '<b style="color:#b00">Gönderilemedi</b>' : '<b>Gönderilen mail</b>')
+        . ($l ? ' · Konu: ' . $e($l['subject']) . ' · Kime: ' . $e($l['to_addr']) . ($l['cc'] ? ' (CC ' . $e($l['cc']) . ')' : '') . ' · ' . $e($l['user_name']) . ' ' . $e($l['at']) : '') . '</div>';
+    echo preg_replace('/<body[^>]*>/', '$0' . str_replace('$', '\\$', $bar), (string)file_get_contents($f), 1);
+    exit;
 }
 
 /** Talebe panelden e-postayla cevap: reservation@ (panelin e-posta ayarı) üzerinden gider, kaydı tutulur. */
@@ -122,8 +162,7 @@ function talep_reply(array $in): array {
     $body = trim((string)($in['body'] ?? ''));
     if ($body === '') throw new ApiError('Mesajı yazın.');
     if (mb_strlen($body) > 20000) throw new ApiError('Mesaj çok uzun.');
-    $log = mail_kurumsal_gonder($to, $cc, $subject, $body, $in, $r['id']);
-    talep_log_add($r['id'], 'mail', $log);
+    mail_kurumsal_gonder($to, $cc, $subject, $body, $in, $r['id']);
     talep_touch($r['id']);
     audit('talep', null, 'eposta', 'Talebe e-posta: ' . $r['name'] . ' → ' . implode(', ', $to), null, null, db_main());
     return ['ok' => true];
@@ -263,19 +302,23 @@ function mail_fiyat_tablosu($t): ?array {
 }
 
 /** Şablonlu kurumsal maili hazırlar ve gönderir; hata olursa kaydını yazıp hatayı geçirir. Döner: kayıt alanları. */
-function mail_kurumsal_gonder(array $to, array $cc, string $subject, string $body, array $in, string $logId): array {
+function mail_kurumsal_gonder(array $to, array $cc, string $subject, string $body, array $in, string $logId): void {
     $files = talep_reply_files($in['files'] ?? []);
     $ekNot = $files ? "\n\n[Ekler: " . implode(', ', array_column($files, 'name')) . ']' : '';
     $tablo = mail_fiyat_tablosu($in['tablo'] ?? null);
     [$html, $text, $mailFiles] = mail_kurumsal($body, $files, $tablo);
-    $log = ['to' => implode(', ', $to), 'cc' => implode(', ', $cc), 'subject' => $subject, 'body' => mb_substr($body . ($tablo ? "\n\n" . $tablo[1] : '') . $ekNot, 0, 20000)];
+    $view = $html;
+    foreach ($mailFiles as $f) if (!empty($f['cid'])) $view = str_replace('cid:' . $f['cid'], 'data:' . $f['type'] . ';base64,' . base64_encode($f['data']), $view);
+    $log = ['to' => implode(', ', $to), 'cc' => implode(', ', $cc), 'subject' => $subject, 'body' => mb_substr($body . ($tablo ? "\n\n" . $tablo[1] : '') . $ekNot, 0, 20000), 'view' => $view,
+        'form' => ['to' => implode(', ', $to), 'cc' => implode(', ', $cc), 'subject' => $subject, 'body' => $body, 'tablo' => is_array($in['tablo'] ?? null) ? $in['tablo'] : null,
+            'ekler' => array_column($files, 'name')]];
     try {
         mail_send($to, $cc, $subject, $html, $text, null, $mailFiles);
     } catch (ApiError $e) {
         talep_log_add($logId, 'mail', $log + ['ok' => 0, 'error' => mb_substr($e->getMessage(), 0, 500)]);
         throw $e;
     }
-    return $log;
+    talep_log_add($logId, 'mail', $log);
 }
 
 /* ---- Talebe bağlı olmayan yeni mail (Talepler → Yeni mail). Kayıtları talep_log'da request_id = 'yeni' ile durur. ---- */
@@ -297,15 +340,16 @@ function mail_yeni(array $in): array {
     if (!empty($_SESSION['egitim'])) throw new ApiError('Eğitim bölümündesiniz; mail gerçek panelden gönderilir.');
     if (!mail_settings_public()['ready']) throw new ApiError('E-posta ayarı yapılmamış. Kullanıcılar sayfasındaki "E-posta gönderimi" bölümünü doldurun.');
     [$to, $cc, $subject, $body] = mail_yeni_alanlar($in);
-    $log = mail_kurumsal_gonder($to, $cc, $subject, $body, $in, 'yeni');
-    talep_log_add('yeni', 'mail', $log);
+    mail_kurumsal_gonder($to, $cc, $subject, $body, $in, 'yeni');
     audit('talep', null, 'eposta', 'Yeni mail: ' . $subject . ' → ' . implode(', ', $to), null, null, db_main());
     return ['ok' => true];
 }
 
 function mail_yeni_liste(): array {
     need('talep');
-    return ['rows' => q_all("SELECT id, to_addr, cc, subject, body, ok, error, user_name, at FROM talep_log WHERE request_id = 'yeni' ORDER BY id DESC LIMIT 30", [], db_main())];
+    $rows = q_all("SELECT id, kind, to_addr, cc, subject, body, ok, error, user_name, at FROM talep_log WHERE request_id = 'yeni' ORDER BY id DESC LIMIT 30", [], db_main());
+    foreach ($rows as &$l) { $l['view'] = is_file(mail_arsiv_dir() . '/' . (int)$l['id'] . '.html'); $l['again'] = is_file(mail_arsiv_dir() . '/' . (int)$l['id'] . '.json'); $l['request_id'] = 'yeni'; }
+    return ['rows' => $rows];
 }
 
 /** Gönderilmeden önce mailin müşteride nasıl görüneceği: gömülü resimler data: adresine çevrilir. */
