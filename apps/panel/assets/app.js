@@ -2101,13 +2101,39 @@
               <label class="f wide">Ek (görsel, PDF)<input type="file" name="ekler" accept="image/png,image/jpeg,image/gif,image/webp,application/pdf" multiple>
                 <span class="small muted">Görseller mailin içinde görünür: mesajda <b>[TABLO]</b> yazan satırın yerine, yoksa mesajın sonuna gelir. PDF ek olarak gider. En fazla 5 dosya, toplam 3 MB.</span></label>
             </div>
+            <div style="margin-top:12px"><div class="row small" style="margin-bottom:4px"><b>Müşterinin göreceği mail</b><span class="muted">· siz yazdıkça güncellenir</span><span class="spacer"></span><span class="muted mo-durum"></span></div>
+              <iframe class="mail-on" sandbox="allow-same-origin" title="Mail görünümü" style="width:100%;height:420px;border:1px solid var(--line, #d9e2e8);border-radius:10px;background:#eef2f5;display:block"></iframe></div>
             <div class="row" style="margin-top:8px"><span class="small muted">reservation@ adresinden gider; gönderilen mail burada kayıtlı kalır.</span><span class="spacer"></span><button type="button" data-cancel>Vazgeç</button><button type="button" data-onizle>👁 Önizle</button><button class="primary">Gönder</button></div>
           `;
   }
   const dosyaOku = (list) => Promise.all(list.map((x) => new Promise((ok, no) => { const rd = new FileReader(); rd.onload = () => ok({ name: x.name, data: String(rd.result).split(',')[1] }); rd.onerror = no; rd.readAsDataURL(x); })));
   function mailFormBind(f, o) {
-      f.oninput = () => { S.dirty = true; };
       qs('[data-cancel]', f).onclick = o.cancel;
+      // Canlı görünüm: form değiştikçe (yarım saniye bekleyip) mailin müşterideki hâli aşağıda çizilir
+      const ifr = qs('iframe.mail-on', f), moDurum = qs('.mo-durum', f);
+      let moSon = '', moZaman = 0, moSira = 0;
+      const moYenile = async () => {
+        if (f.hidden || f.closest('[hidden]')) return;
+        const t = topla(true); if (!t) return;
+        const [b, dosyalar] = t;
+        const resimler = dosyalar.filter((x) => x.type !== 'application/pdf');
+        const anahtar = JSON.stringify([b.body, b.tablo, resimler.map((x) => x.name + x.size)]);
+        if (anahtar === moSon) return;
+        moSon = anahtar;
+        if (!b.body.trim()) { ifr.srcdoc = '<p style="font:14px Arial;color:#667;padding:20px">Mesaj yazınca ya da şablon seçince mail burada görünür.</p>'; return; }
+        const sira = ++moSira; moDurum.textContent = 'güncelleniyor…';
+        try {
+          const r = await api('mail_onizle', {}, { body: b.body, tablo: b.tablo, files: await dosyaOku(resimler) });
+          if (sira !== moSira) return;
+          ifr.srcdoc = r.html; moDurum.textContent = '';
+        } catch (er) { if (sira === moSira) moDurum.textContent = er.message; }
+      };
+      ifr.onload = () => { try { ifr.style.height = Math.max(300, ifr.contentDocument.documentElement.scrollHeight + 4) + 'px'; } catch { /* boyut ayarlanamazsa sabit kalır */ } };
+      const moPlanla = () => { clearTimeout(moZaman); moZaman = setTimeout(moYenile, 600); };
+      f.oninput = () => { S.dirty = true; moPlanla(); };
+      f.addEventListener('change', moPlanla);
+      f.addEventListener('click', () => setTimeout(moPlanla, 50));
+      f._moPlanla = moPlanla;
       // Fiyat tablosu satırları
       const tb = qs('.ft-t tbody', f), dl = qs('datalist', f);
       let otelMap = null;
@@ -2154,7 +2180,7 @@
         const t = k.tablo, d = qs('details.ft', f);
         qs('[data-ft="baslik"]', f).value = t ? t.baslik || '' : '';
         if (t) { qs('[data-ft="pb"]', f).value = t.pb || 'EUR'; otelYukle(); (t.satirlar || []).forEach((r) => { const tr = satirEkle(r); for (const x of qsa('[data-k]', tr)) if (r[x.dataset.k] != null) x.value = r[x.dataset.k]; geceHesap(tr); }); }
-        d.open = !!t; S.dirty = true;
+        d.open = !!t; S.dirty = true; f._moPlanla();
         if (k.ekler && k.ekler.length) toast('Ekler tekrar seçilmeli: ' + k.ekler.join(', '), 'warn');
       };
       qsa('[data-sablon]', f).forEach((sb) => sb.onclick = async () => {
@@ -2164,12 +2190,12 @@
         if (t.tablo) { const d = qs('details.ft', f); d.open = true; otelYukle(); if (!tb.children.length) satirEkle(); }
         const k = f.body.value.indexOf('['); f.body.focus(); if (k >= 0) f.body.setSelectionRange(k, f.body.value.indexOf(']', k) + 1);
       });
-      const topla = () => {
+      const topla = (sessiz = false) => {
         const b = Object.fromEntries(new FormData(f));
         delete b.ekler;
         const dosyalar = [...f.ekler.files];
-        if (dosyalar.length > 5) { toast('En fazla 5 dosya eklenebilir.', 'err'); return null; }
-        if (dosyalar.reduce((t, x) => t + x.size, 0) > 3 * 1024 * 1024) { toast('Ekler toplamı 3 MB\'ı geçemez.', 'err'); return null; }
+        if (dosyalar.length > 5) { if (!sessiz) toast('En fazla 5 dosya eklenebilir.', 'err'); return null; }
+        if (dosyalar.reduce((t, x) => t + x.size, 0) > 3 * 1024 * 1024) { if (!sessiz) toast('Ekler toplamı 3 MB\'ı geçemez.', 'err'); return null; }
         b.tablo = tabloTopla();
         if (b.tablo && b.tablo.baslik) for (const k of ['subject', 'body']) b[k] = b[k].replace(/\[(tarih aralığı|date range)\]/g, b.tablo.baslik);
         return [b, dosyalar];
@@ -2279,13 +2305,13 @@
     });
     qsa('[data-reply]', main).forEach((btn) => btn.onclick = () => {
       const f = qs(`form.rf[data-id="${btn.dataset.reply}"]`, main);
-      f.hidden = false; btn.hidden = true; (f.to.value ? f.body : f.to).focus();
+      f.hidden = false; btn.hidden = true; (f.to.value ? f.body : f.to).focus(); f._moPlanla();
       const len = f.body.value.length; f.body.setSelectionRange(len, len);
     });
     const ym = qs('#yeniMail', main);
     if (ym) {
       const f = qs('form.rf', ym), btn = qs('#yeniMailBtn', main);
-      btn.onclick = () => { ym.hidden = false; btn.hidden = true; f.to.focus(); };
+      btn.onclick = () => { ym.hidden = false; btn.hidden = true; f.to.focus(); f._moPlanla(); };
       mailFormBind(f, { cancel: () => { ym.hidden = true; btn.hidden = false; }, send: (b) => api('mail_yeni', {}, b) });
       qs('#yeniMailLog', ym).ontoggle = async (e) => {
         if (!e.target.open) return;
