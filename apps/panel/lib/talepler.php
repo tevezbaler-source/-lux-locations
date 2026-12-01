@@ -124,8 +124,9 @@ function talep_reply(array $in): array {
     if (mb_strlen($body) > 20000) throw new ApiError('Mesaj çok uzun.');
     $files = talep_reply_files($in['files'] ?? []);
     $ekNot = $files ? "\n\n[Ekler: " . implode(', ', array_column($files, 'name')) . ']' : '';
-    [$html, $text, $mailFiles] = mail_kurumsal($body, $files);
-    $log = ['to' => implode(', ', $to), 'cc' => implode(', ', $cc), 'subject' => $subject, 'body' => mb_substr($body . $ekNot, 0, 20000)];
+    $tablo = mail_fiyat_tablosu($in['tablo'] ?? null);
+    [$html, $text, $mailFiles] = mail_kurumsal($body, $files, $tablo);
+    $log = ['to' => implode(', ', $to), 'cc' => implode(', ', $cc), 'subject' => $subject, 'body' => mb_substr($body . ($tablo ? "\n\n" . $tablo[1] : '') . $ekNot, 0, 20000)];
     try {
         mail_send($to, $cc, $subject, $html, $text, null, $mailFiles);
     } catch (ApiError $e) {
@@ -168,7 +169,7 @@ function talep_reply_files($list): array {
  * altta iletişim bilgileri. Logo da mailin içine gömülür; Outlook dışarıdan resim indirmeyi engellese de görünür.
  * Döner: [html, düz metin, mail_send için dosyalar]
  */
-function mail_kurumsal(string $body, array $files = []): array {
+function mail_kurumsal(string $body, array $files = [], ?array $tablo = null): array {
     $s = mail_settings();
     $e = fn(string $t) => htmlspecialchars($t, ENT_QUOTES, 'UTF-8');
     $imgs = array_values(array_filter($files, fn($f) => !empty($f['cid'])));
@@ -179,9 +180,14 @@ function mail_kurumsal(string $body, array $files = []): array {
         foreach (preg_split('/\R{2,}/u', trim($t)) as $p) if (trim($p) !== '') $out .= '<p style="margin:0 0 14px">' . nl2br($e(trim($p))) . '</p>';
         return $out;
     };
-    $parts = preg_split('/^[ \t]*\[G[ÖO]RSEL\][ \t]*$/miu', $body, 2);
-    $msg = count($parts) === 2 ? $para($parts[0]) . $imgHtml . $para($parts[1]) : $para($body) . $imgHtml;
-    $text = trim(preg_replace('/^[ \t]*\[G[ÖO]RSEL\][ \t]*\R?/miu', '', $body));
+    // [TABLO] (ya da [GÖRSEL]) satırına önce fiyat tablosu, sonra resim ekleri gelir; satır yoksa mesajın sonuna
+    $isaret = '/^[ \t]*\[(?:TABLO|G[ÖO]RSEL)\][ \t]*$/miu';
+    $ekHtml = ($tablo[0] ?? '') . $imgHtml;
+    $parts = preg_split($isaret, $body, 2);
+    $msg = count($parts) === 2 ? $para($parts[0]) . $ekHtml . $para(preg_replace($isaret, '', $parts[1])) : $para($body) . $ekHtml;
+    $tText = $tablo ? "\n" . $tablo[1] . "\n" : '';
+    $tp = preg_split($isaret, $body, 2);
+    $text = trim(count($tp) === 2 ? rtrim($tp[0]) . "\n" . $tText . "\n" . ltrim(preg_replace($isaret, '', $tp[1])) : $body . ($tText ? "\n" . $tText : ''));
     $logoFile = dirname(__DIR__) . '/assets/logo.jpg';
     $logo = is_file($logoFile) ? ['name' => 'lux-locations-logo.jpg', 'type' => 'image/jpeg', 'data' => file_get_contents($logoFile), 'cid' => 'logo@lux'] : null;
     $blue = '#3a5f79';
@@ -189,7 +195,7 @@ function mail_kurumsal(string $body, array $files = []): array {
     $html = '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"></head>'
         . '<body style="margin:0;padding:0;background:#eef2f5">'
         . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#eef2f5"><tr><td align="center" style="padding:24px 12px">'
-        . '<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background:#ffffff;border-collapse:collapse">'
+        . '<table role="presentation" width="680" cellpadding="0" cellspacing="0" style="width:100%;max-width:680px;background:#ffffff;border-collapse:collapse">'
         . '<tr><td align="center" style="background:' . $blue . ';padding:18px 24px">'
         . ($logo ? '<img src="cid:logo@lux" width="130" alt="Lux Locations &amp; Tours" style="display:block;width:130px;height:auto;border:0">' : '<span style="font:bold 22px Georgia,serif;color:#ffffff;letter-spacing:2px">LUX LOCATIONS &amp; TOURS</span>')
         . '</td></tr>'
@@ -204,6 +210,66 @@ function mail_kurumsal(string $body, array $files = []): array {
         . '</table></td></tr></table></body></html>';
     $text .= "\n\n--\nLux Locations Tours\n+90 212 523 23 10 · WhatsApp +90 531 900 03 40\n" . ($s['user'] ?: 'reservation@luxlocationstours.com') . "\nhttps://luxlocationstours.com";
     return [$html, $text, array_merge($logo ? [$logo] : [], $files)];
+}
+
+/**
+ * Fiyat teklifi tablosu (Excel'deki teklif tablosunun aynısı): şehir, giriş, çıkış, gece, yıldız, otel, pansiyon, SNGL/DBL/TRPL.
+ * Girdi: ['baslik' => '04.05.2027 - 10.05.2027', 'pb' => 'EUR', 'satirlar' => [['sehir','giris'(Y-m-d),'cikis','yildiz','otel','pansiyon','sgl','dbl','trpl'], ...]]
+ * Döner: [html, düz metin] ya da boşsa null.
+ */
+function mail_fiyat_tablosu($t): ?array {
+    if (!is_array($t) || empty($t['satirlar']) || !is_array($t['satirlar'])) return null;
+    $e = fn($v) => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
+    $sym = ['EUR' => '€', 'USD' => '$', 'TRY' => '₺', 'GBP' => '£'][$t['pb'] ?? 'EUR'] ?? '€';
+    $tarih = function ($v): string {
+        $d = DateTimeImmutable::createFromFormat('!Y-m-d', (string)$v);
+        return $d ? $d->format('d.m.Y') : '';
+    };
+    $fiyat = function ($v) use ($sym): string {
+        $v = trim(str_replace(' ', '', (string)$v));
+        if ($v === '') return '';
+        $n = is_numeric(str_replace(',', '.', $v)) ? (float)str_replace(',', '.', $v) : null;
+        if ($n === null) throw new ApiError('Fiyat tablosunda sayı olmayan fiyat var: ' . mb_substr($v, 0, 20));
+        return $sym . ' ' . number_format($n, 2, ',', '.');
+    };
+    $rows = [];
+    foreach (array_slice($t['satirlar'], 0, 30) as $r) {
+        if (!is_array($r)) continue;
+        $c = fn($k, $m = 60) => mb_substr(trim((string)($r[$k] ?? '')), 0, $m);
+        $gi = $tarih($r['giris'] ?? ''); $ci = $tarih($r['cikis'] ?? '');
+        $gece = '';
+        if ($gi && $ci) { $n = (int)((strtotime($r['cikis']) - strtotime($r['giris'])) / 86400); if ($n <= 0) throw new ApiError('Fiyat tablosunda çıkış tarihi girişten sonra olmalı (' . ($c('otel') ?: $c('sehir')) . ').'); $gece = $n . ' N'; }
+        $y = (int)($r['yildiz'] ?? 0);
+        $row = ['sehir' => mb_strtoupper($c('sehir', 40), 'UTF-8'), 'giris' => $gi, 'cikis' => $ci, 'gece' => $gece, 'yildiz' => $y >= 1 && $y <= 5 ? "$y STARS" : '',
+            'otel' => mb_strtoupper($c('otel', 80), 'UTF-8'), 'pansiyon' => mb_strtoupper($c('pansiyon', 10), 'UTF-8'),
+            'sgl' => $fiyat($r['sgl'] ?? ''), 'dbl' => $fiyat($r['dbl'] ?? ''), 'trpl' => $fiyat($r['trpl'] ?? '')];
+        if (implode('', $row) === '') continue;
+        $rows[] = $row;
+    }
+    if (!$rows) return null;
+    $baslik = mb_substr(trim((string)($t['baslik'] ?? '')), 0, 80);
+    $cols = ['sehir' => 'CITY', 'giris' => 'CHECK IN', 'cikis' => 'CHECK OUT', 'gece' => 'NIGHT', 'yildiz' => 'STAR', 'otel' => 'HOTEL', 'pansiyon' => 'BOARD', 'sgl' => 'SNGL', 'dbl' => 'DBL', 'trpl' => 'TRPL'];
+    // Hiç doldurulmamış fiyat sütunu gösterilmez (ör. üç kişilik oda yoksa)
+    foreach (['sgl', 'dbl', 'trpl'] as $k) if (!array_filter(array_column($rows, $k))) unset($cols[$k]);
+    $td = 'padding:6px 7px;border:1px solid #c9d3da;font-family:Arial,Helvetica,sans-serif;font-size:12px;color:#1d2730;white-space:nowrap';
+    $h = '<table role="presentation" cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:100%;margin:6px 0 16px">'
+        . '<tr>' . implode('', array_map(fn($l) => '<td style="' . $td . ';background:#3a5f79;color:#ffffff;font-weight:bold;text-align:center">' . $l . '</td>', $cols)) . '</tr>';
+    if ($baslik !== '') $h .= '<tr><td colspan="' . count($cols) . '" style="' . $td . ';background:#eef2f5;font-weight:bold;font-size:13px">' . $e($baslik) . '</td></tr>';
+    foreach ($rows as $i => $r) {
+        $h .= '<tr>';
+        foreach ($cols as $k => $_) {
+            $st = $td . ($i % 2 ? ';background:#f7f9fb' : '');
+            if (in_array($k, ['giris', 'cikis', 'gece', 'yildiz', 'pansiyon'], true)) $st .= ';text-align:center';
+            if (in_array($k, ['sgl', 'dbl', 'trpl'], true)) $st .= ';text-align:right';
+            if ($k === 'otel') $st .= ';white-space:normal;font-weight:bold';
+            if ($k === 'pansiyon') $st .= ';font-weight:bold;color:' . ($r[$k] === 'BB' ? '#d0021b' : '#1d2730');
+            $h .= '<td style="' . $st . '">' . $e($r[$k]) . '</td>';
+        }
+        $h .= '</tr>';
+    }
+    $h .= '</table>';
+    $txt = ($baslik !== '' ? $baslik . "\n" : '') . implode("\n", array_map(fn($r) => implode(' | ', array_filter(array_intersect_key($r, $cols), fn($v) => $v !== '')), $rows));
+    return [$h, $txt];
 }
 
 /** Talepten açılan grubu talebe bağlar. */

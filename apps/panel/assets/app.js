@@ -70,10 +70,10 @@
       metin: 'Merhabalar,\n\nÖncelikle Lux Locations Tours ailesi olarak güzel bir gün geçirmenizi dileriz. Bizleri tercih ettiğiniz için teşekkür ederiz.\n\nTalebiniz tarafımıza ulaşmış olup en kısa sürede sizlere geri dönüş sağlanacaktır.' + IMZA_TR },
     { ad: 'Talep alındı · EN', konu: 'We have received your request – Lux Locations Tours',
       metin: 'Dear Sir/Madam,\n\nOn behalf of the Lux Locations Tours family, we wish you a wonderful day and thank you for choosing us.\n\nYour request has been received, and we will get back to you as soon as possible.' + IMZA_EN },
-    { ad: 'Fiyat teklifi · TR', konu: 'Fiyat teklifiniz – [tarih aralığı]',
-      metin: 'Merhabalar,\n\nLux Locations Tours ailesi olarak güzel bir gün geçirmenizi dileriz.\n\nTalebiniz doğrultusunda [tarih aralığı] tarihleri için hazırladığımız otel teklifimizi aşağıda bilgilerinize sunarız. Tabloda şehir, giriş-çıkış tarihleri, otel, pansiyon tipi ve tek (SNGL), çift (DBL) ve üç kişilik (TRPL) oda fiyatları yer almaktadır.\n\n[GÖRSEL]\n\nBB: Oda + kahvaltı · HB: Oda + kahvaltı + akşam yemeği\n\nTeklifimiz [geçerlilik tarihi] tarihine kadar geçerlidir ve otellerin müsaitliğine bağlıdır. Onaylamanız hâlinde rezervasyonunuzu hemen oluşturabiliriz. Her türlü sorunuz için bize ulaşabilirsiniz.' + IMZA_TR },
-    { ad: 'Fiyat teklifi · EN', konu: 'Your quotation – [date range]',
-      metin: 'Dear Sir/Madam,\n\nOn behalf of the Lux Locations Tours family, we wish you a wonderful day.\n\nPlease find below our hotel offer for [date range], prepared according to your request. The table shows the city, check-in and check-out dates, hotel, board type and the rates for single (SNGL), double (DBL) and triple (TRPL) rooms.\n\n[GÖRSEL]\n\nBB: Bed & Breakfast · HB: Half Board (breakfast + dinner)\n\nThis offer is valid until [validity date] and is subject to hotel availability. Once you confirm, we can make your booking right away. Please do not hesitate to contact us with any questions.' + IMZA_EN },
+    { ad: 'Fiyat teklifi · TR', tablo: true, konu: 'Fiyat teklifiniz – [tarih aralığı]',
+      metin: 'Merhabalar,\n\nLux Locations Tours ailesi olarak güzel bir gün geçirmenizi dileriz.\n\nTalebiniz doğrultusunda [tarih aralığı] tarihleri için hazırladığımız otel teklifimizi aşağıda bilgilerinize sunarız. Tabloda şehir, giriş-çıkış tarihleri, otel, pansiyon tipi ve tek (SNGL), çift (DBL) ve üç kişilik (TRPL) oda fiyatları yer almaktadır.\n\n[TABLO]\n\nBB: Oda + kahvaltı · HB: Oda + kahvaltı + akşam yemeği\n\nTeklifimiz [geçerlilik tarihi] tarihine kadar geçerlidir ve otellerin müsaitliğine bağlıdır. Onaylamanız hâlinde rezervasyonunuzu hemen oluşturabiliriz. Her türlü sorunuz için bize ulaşabilirsiniz.' + IMZA_TR },
+    { ad: 'Fiyat teklifi · EN', tablo: true, konu: 'Your quotation – [date range]',
+      metin: 'Dear Sir/Madam,\n\nOn behalf of the Lux Locations Tours family, we wish you a wonderful day.\n\nPlease find below our hotel offer for [date range], prepared according to your request. The table shows the city, check-in and check-out dates, hotel, board type and the rates for single (SNGL), double (DBL) and triple (TRPL) rooms.\n\n[TABLO]\n\nBB: Bed & Breakfast · HB: Half Board (breakfast + dinner)\n\nThis offer is valid until [validity date] and is subject to hotel availability. Once you confirm, we can make your booking right away. Please do not hesitate to contact us with any questions.' + IMZA_EN },
   ];
 
   function modal(title, bodyHtml, { ok = 'Tamam', cancel = 'Vazgeç', danger = false, onOpen } = {}) {
@@ -2121,8 +2121,17 @@
               <div class="f wide"><span>Hazır şablon</span><div class="row" style="gap:6px;flex-wrap:wrap">${MAIL_SABLON.map((t, i) => `<button type="button" class="btn" data-sablon="${i}">${esc(t.ad)}</button>`).join('')}</div></div>
               <label class="f wide">Konu<input name="subject" value="${esc('Lux Locations · ' + cat)}"></label>
               <label class="f wide">Mesaj<textarea name="body" rows="10" required>${esc(`Sayın ${r.name},\n\nTalebiniz için teşekkür ederiz.\n\n`)}</textarea></label>
-              <label class="f wide">Ek (fiyat tablosu görseli, PDF)<input type="file" name="ekler" accept="image/png,image/jpeg,image/gif,image/webp,application/pdf" multiple>
-                <span class="small muted">Görseller mailin içinde görünür: mesajda <b>[GÖRSEL]</b> yazan satırın yerine, yoksa mesajın sonuna gelir. PDF ek olarak gider. En fazla 5 dosya, toplam 3 MB.</span></label>
+              <details class="f wide ft"><summary style="cursor:pointer"><b>Fiyat tablosu</b> <span class="small muted">· otelleri satır satır yazın, mailde logolu tablo olarak görünür</span></summary>
+                <div class="row" style="gap:8px;margin:8px 0;align-items:flex-end;flex-wrap:wrap">
+                  <label class="f">Başlık (boş kalırsa tarihlerden)<input data-ft="baslik" placeholder="04.05.2027 - 10.05.2027"></label>
+                  <label class="f">Para birimi<select data-ft="pb"><option value="EUR">€ Euro</option><option value="USD">$ Dolar</option><option value="TRY">₺ TL</option><option value="GBP">£ Sterlin</option></select></label>
+                </div>
+                <div class="tbl-wrap"><table class="ft-t"><thead><tr><th>Şehir</th><th>Giriş</th><th>Çıkış</th><th>Gece</th><th>Yıldız</th><th>Otel</th><th>Pansiyon</th><th>SNGL</th><th>DBL</th><th>TRPL</th><th></th></tr></thead><tbody></tbody></table></div>
+                <datalist id="ft-oteller-${esc(r.id)}"></datalist>
+                <div class="row" style="margin-top:6px"><button type="button" data-ft-ekle>+ Satır ekle</button><span class="small muted">Yeni satır, bir öncekinin çıkış tarihinden başlar. Tablo mesajdaki <b>[TABLO]</b> satırının yerine gelir.</span></div>
+              </details>
+              <label class="f wide">Ek (görsel, PDF)<input type="file" name="ekler" accept="image/png,image/jpeg,image/gif,image/webp,application/pdf" multiple>
+                <span class="small muted">Görseller mailin içinde görünür: mesajda <b>[TABLO]</b> yazan satırın yerine, yoksa mesajın sonuna gelir. PDF ek olarak gider. En fazla 5 dosya, toplam 3 MB.</span></label>
             </div>
             <div class="row" style="margin-top:8px"><span class="small muted">reservation@ adresinden gider; gönderilen mail burada kayıtlı kalır.</span><span class="spacer"></span><button type="button" data-cancel>Vazgeç</button><button class="primary">Gönder</button></div>
           </form>`}
@@ -2171,10 +2180,50 @@
     qsa('form.rf', main).forEach((f) => {
       f.oninput = () => { S.dirty = true; };
       qs('[data-cancel]', f).onclick = () => { f.hidden = true; qs(`[data-reply="${f.dataset.id}"]`, main).hidden = false; };
+      // Fiyat tablosu satırları
+      const tb = qs('.ft-t tbody', f), dl = qs('datalist', f);
+      let otelMap = null;
+      const otelYukle = async () => {
+        if (otelMap) return;
+        otelMap = {};
+        try { (await api('hotels')).hotels.filter((h) => +h.active).forEach((h) => { otelMap[h.name.toLocaleUpperCase('tr')] = h; dl.insertAdjacentHTML('beforeend', `<option value="${esc(h.name)}">`); }); } catch { /* liste gelmezse elle yazılır */ }
+      };
+      const geceHesap = (tr) => { const g = qs('[data-k="giris"]', tr).value, c = qs('[data-k="cikis"]', tr).value; const n = g && c ? Math.round((new Date(c) - new Date(g)) / 864e5) : 0; qs('.ft-gece', tr).textContent = n > 0 ? n + ' N' : '—'; };
+      const satirEkle = (v = {}) => {
+        const son = tb.lastElementChild;
+        const g = v.giris ?? (son ? qs('[data-k="cikis"]', son).value : '');
+        const tr = document.createElement('tr');
+        const inp = (k, w, extra = '') => `<td><input data-k="${k}" style="width:${w}px" ${extra}></td>`;
+        tr.innerHTML = inp('sehir', 100, `value="${esc(v.sehir ?? (son ? qs('[data-k="sehir"]', son).value : 'ISTANBUL'))}"`)
+          + inp('giris', 135, `type="date" value="${esc(g)}"`) + inp('cikis', 135, `type="date" value="${esc(v.cikis || (g ? addDays(g, 1) : ''))}"`)
+          + '<td class="ft-gece nowrap">—</td>'
+          + `<td><select data-k="yildiz">${['', 3, 4, 5].map((y) => `<option value="${y}">${y ? y + '★' : '—'}</option>`).join('')}</select></td>`
+          + inp('otel', 200, `list="${dl.id}"`)
+          + `<td><select data-k="pansiyon">${['BB', 'HB', 'FB', 'AI', 'RO'].map((x) => `<option>${x}</option>`).join('')}</select></td>`
+          + inp('sgl', 70, 'inputmode="decimal"') + inp('dbl', 70, 'inputmode="decimal"') + inp('trpl', 70, 'inputmode="decimal"')
+          + '<td><button type="button" class="btn" title="Satırı sil" data-ft-sil>✕</button></td>';
+        tb.appendChild(tr);
+        qs('[data-ft-sil]', tr).onclick = () => tr.remove();
+        tr.oninput = () => geceHesap(tr);
+        qs('[data-k="otel"]', tr).onchange = (e) => { const h = otelMap && otelMap[e.target.value.trim().toLocaleUpperCase('tr')]; if (h && h.stars) qs('[data-k="yildiz"]', tr).value = String(h.stars); };
+        geceHesap(tr);
+        return tr;
+      };
+      qs('[data-ft-ekle]', f).onclick = () => { otelYukle(); const tr = satirEkle(); qs('[data-k="otel"]', tr).focus(); };
+      qs('details.ft', f).ontoggle = (e) => { if (e.target.open) { otelYukle(); if (!tb.children.length) satirEkle(); } };
+      const tabloTopla = () => {
+        const satirlar = [...tb.children].map((tr) => Object.fromEntries(qsa('[data-k]', tr).map((x) => [x.dataset.k, x.value.trim()])))
+          .filter((x) => x.otel || x.sgl || x.dbl || x.trpl);
+        if (!satirlar.length) return null;
+        let baslik = qs('[data-ft="baslik"]', f).value.trim();
+        if (!baslik) { const gs = satirlar.map((x) => x.giris).filter(Boolean).sort(), cs = satirlar.map((x) => x.cikis).filter(Boolean).sort(); if (gs.length && cs.length) baslik = trDate(gs[0]) + ' - ' + trDate(cs[cs.length - 1]); }
+        return { baslik, pb: qs('[data-ft="pb"]', f).value, satirlar };
+      };
       qsa('[data-sablon]', f).forEach((sb) => sb.onclick = async () => {
         const t = MAIL_SABLON[+sb.dataset.sablon];
         if (f.body.value.trim().length > 60 && !(await confirmBox('Şablon gelsin mi?', 'Yazdığınız mesajın yerine seçtiğiniz şablon gelecek.', 'Şablonu koy'))) return;
         f.subject.value = t.konu; f.body.value = t.metin; S.dirty = true;
+        if (t.tablo) { const d = qs('details.ft', f); d.open = true; otelYukle(); if (!tb.children.length) satirEkle(); }
         const k = f.body.value.indexOf('['); f.body.focus(); if (k >= 0) f.body.setSelectionRange(k, f.body.value.indexOf(']', k) + 1);
       });
       f.onsubmit = async (e) => {
@@ -2184,7 +2233,10 @@
         const dosyalar = [...f.ekler.files];
         if (dosyalar.length > 5) return toast('En fazla 5 dosya eklenebilir.', 'err');
         if (dosyalar.reduce((t, x) => t + x.size, 0) > 3 * 1024 * 1024) return toast('Ekler toplamı 3 MB\'ı geçemez.', 'err');
-        const acik = (b.subject + '\n' + b.body).match(/\[(?!GÖRSEL\])[^\]\n]{1,40}\]/);
+        b.tablo = tabloTopla();
+        if (b.tablo && b.tablo.baslik) for (const k of ['subject', 'body']) b[k] = b[k].replace(/\[(tarih aralığı|date range)\]/g, b.tablo.baslik);
+        if (/^\s*\[TABLO\]\s*$/m.test(b.body) && !b.tablo && !dosyalar.length && !(await confirmBox('Fiyat tablosu boş', 'Mesajda [TABLO] yazıyor ama tabloya otel girilmedi ve görsel eklenmedi. Yine de gönderilsin mi?', 'Yine de gönder'))) return;
+        const acik = (b.subject + '\n' + b.body).match(/\[(?!GÖRSEL\]|TABLO\])[^\]\n]{1,40}\]/);
         if (acik && !(await confirmBox('Doldurulmamış yer var', `Mesajda <b>${esc(acik[0])}</b> duruyor. Yine de gönderilsin mi?`, 'Yine de gönder'))) return;
         if (!(await confirmBox('E-posta gönderilsin mi?', `<b>${esc(b.to)}</b>${b.cc ? ' (CC ' + esc(b.cc) + ')' : ''} adresine "${esc(b.subject)}" konulu mail reservation@ adresinden logolu kurumsal görünümle gidecek.${dosyalar.length ? '<br>Ekler: ' + dosyalar.map((x) => esc(x.name)).join(', ') : ''}`, 'Gönder'))) return;
         const sb = qs('button.primary', f); sb.disabled = true; sb.textContent = 'Gönderiliyor…';
