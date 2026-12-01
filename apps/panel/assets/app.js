@@ -3873,7 +3873,21 @@
         ${u ? `<label class="chk"><input type="checkbox" name="active" ${+v.active ? 'checked' : ''}> Aktif</label>` : ''}</div>
         <div id="uPerm" style="margin-top:10px;${v.role === 'acente' ? 'display:none' : ''}">
           <label class="chk"><input type="checkbox" name="custom" ${v.custom ? 'checked' : ''}> <b>Kişiye özel yetki</b> <span class="small muted">(işaretli değilse rolün yetkileri geçerli)</span></label>
-          <div class="pgrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:4px 14px;margin-top:6px">${Object.entries(d.perm_labels).map(([k, t]) => `<label class="chk small"><input type="checkbox" name="p_${k}" data-p="${k}"> ${esc(t)}</label>`).join('')}</div>
+          <style>
+            #uPerm .pm-head { margin: 10px 0 2px; font-size: 13px; }
+            #uPerm .pm-head .pm-sub { display: block; font-weight: 400; color: var(--muted); font-size: 12px; margin-top: 2px; }
+            #uPerm .pm { display: flex; gap: 8px; align-items: center; padding: 6px 9px; border-radius: 7px; border: 1px solid var(--line); font-size: 13px; cursor: pointer; }
+            #uPerm .pm.on { background: rgba(34, 160, 80, .14); border-color: rgba(34, 160, 80, .6); font-weight: 600; }
+            #uPerm .pm.off { opacity: .55; border-style: dashed; }
+            #uPerm .pm .pm-ic { flex: 0 0 22px; height: 22px; border-radius: 50%; display: none; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; }
+            #uPerm .pm.locked { cursor: default; }
+            #uPerm .pm.locked input { display: none; }
+            #uPerm .pm.locked .pm-ic { display: inline-flex; }
+            #uPerm .pm.on .pm-ic { background: #1f9d55; color: #fff; }
+            #uPerm .pm.off .pm-ic { background: transparent; color: var(--muted); border: 1px solid var(--muted); }
+          </style>
+          <div class="pm-head" id="pHead"></div>
+          <div class="pgrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:6px 10px;margin-top:6px">${Object.entries(d.perm_labels).map(([k, t]) => `<label class="pm"><input type="checkbox" name="p_${k}" data-p="${k}"><span class="pm-ic"></span><span>${esc(t)}</span></label>`).join('')}</div>
         </div>
         <p class="small muted">Şifreyi çalışana (ya da acenteye) kendiniz iletin; ilk girişte "Hesabım" sayfasından değiştirmesini isteyin.</p>`, { ok: 'Kaydet', onOpen: (bg) => {
           const rs = qs('[name=role]', bg);
@@ -3884,7 +3898,23 @@
             const mine = first && v.custom ? v.perms : def;
             qsa('[data-p]', bg).forEach((c) => { if (!cu.checked || first) c.checked = mine.includes(c.dataset.p); c.disabled = !cu.checked; });
             qs('#uPerm', bg).style.display = rs.value === 'acente' ? 'none' : '';
+            paintP();
           };
+          // Açık yetkiler yeşil tikli ve vurgulu, kapalılar soluk ve kesik çizgili görünür
+          const paintP = () => {
+            let on = 0, off = 0;
+            qsa('[data-p]', bg).forEach((c) => {
+              const l = c.closest('.pm');
+              l.classList.toggle('on', c.checked); l.classList.toggle('off', !c.checked); l.classList.toggle('locked', !cu.checked);
+              qs('.pm-ic', l).textContent = c.checked ? '✓' : '✕';
+              if (c.checked) on++; else off++;
+            });
+            const rn = esc(S.consts.roles[rs.value] || rs.value);
+            qs('#pHead', bg).innerHTML = cu.checked
+              ? `<b>Kişiye özel yetkiler:</b> ${on} açık, ${off} kapalı<span class="pm-sub">Kutucuklara tıklayarak tek tek açıp kapatın. Yeşil olanlar açık.</span>`
+              : `<b>Rolden gelen yetkiler (${rn}):</b> <span style="color:#1f9d55">✓ ${on} açık</span>, ✕ ${off} kapalı<span class="pm-sub">Yeşil tikli olanları bu kişi kullanabilir, soluk olanları kullanamaz. Değiştirmek için yukarıdaki "Kişiye özel yetki"yi işaretleyin.</span>`;
+          };
+          qsa('[data-p]', bg).forEach((c) => { c.addEventListener('change', paintP); });
           rs.onchange = () => { qs('#uAg', bg).style.display = rs.value === 'acente' ? '' : 'none'; syncP(false); };
           cu.onchange = () => syncP(false);
           syncP(true);
