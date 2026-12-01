@@ -6,6 +6,8 @@ if (!defined('LX_PANEL')) { http_response_code(403); exit; }
 
 const TALEP_KATEGORI = ['oda' => 'Oda rezervasyonu', 'grup' => 'Grup rezervasyonu', 'kongre' => 'Toplantı ve kongre', 'tur' => 'Özel tur', 'bogaz' => 'Boğaz tekne turu',
     'transfer' => 'Transfer', 'organizasyon' => 'Organizasyon', 'kiralama' => 'Kiralama', 'rehberlik' => 'Rehberlik', 'diger' => 'Diğer'];
+/** talep_log.kind: düz mail, "talep alındı" maili, fiyat teklifi maili; 'cikar' = teklif bekleyenlerden elle çıkarıldı */
+const MAIL_KINDS = ['mail', 'alindi', 'teklif'];
 const TALEP_DURUM = ['new' => 'Yeni', 'review' => 'İnceleniyor', 'quoted' => 'Teklif iletildi', 'confirmed' => 'Onaylandı', 'closed' => 'Kapandı'];
 
 function talep_db_path(): string {
@@ -52,10 +54,10 @@ function talep_list(string $durum = '', string $ara = ''): array {
         $ids = array_column($rows, 'id');
         $pos = array_flip($ids);
         $logs = q_all('SELECT l.id, l.request_id, l.kind, l.booking_id, l.to_addr, l.cc, l.subject, l.body, l.ok, l.error, l.user_name, l.at, b.code AS booking_code
-            FROM talep_log l LEFT JOIN bookings b ON b.id = l.booking_id WHERE l.request_id IN (' . implode(',', array_fill(0, count($ids), '?')) . ') ORDER BY l.id', $ids, db_main());
+            FROM talep_log l LEFT JOIN bookings b ON b.id = l.booking_id WHERE l.kind <> \'cikar\' AND l.request_id IN (' . implode(',', array_fill(0, count($ids), '?')) . ') ORDER BY l.id', $ids, db_main());
         foreach ($logs as $l) {
-            $l['view'] = $l['kind'] === 'mail' && is_file(mail_arsiv_dir() . '/' . (int)$l['id'] . '.html');
-            $l['again'] = $l['kind'] === 'mail' && is_file(mail_arsiv_dir() . '/' . (int)$l['id'] . '.json');
+            $l['view'] = in_array($l['kind'], MAIL_KINDS, true) && is_file(mail_arsiv_dir() . '/' . (int)$l['id'] . '.html');
+            $l['again'] = in_array($l['kind'], MAIL_KINDS, true) && is_file(mail_arsiv_dir() . '/' . (int)$l['id'] . '.json');
             if ($l['kind'] === 'tekne') $l['booking_code'] = q_val('SELECT code FROM boat_bookings WHERE id = ?', [$l['booking_id']], db_main());
             $rows[$pos[$l['request_id']]]['log'][] = $l;
         }
@@ -162,8 +164,10 @@ function talep_reply(array $in): array {
     $body = trim((string)($in['body'] ?? ''));
     if ($body === '') throw new ApiError('Mesajı yazın.');
     if (mb_strlen($body) > 20000) throw new ApiError('Mesaj çok uzun.');
-    mail_kurumsal_gonder($to, $cc, $subject, $body, $in, $r['id']);
+    $kind = mail_kurumsal_gonder($to, $cc, $subject, $body, $in, $r['id']);
     talep_touch($r['id']);
+    // Fiyat teklifi gittiyse talep "Teklif iletildi" olur
+    if ($kind === 'teklif' && ($db = talep_db())) $db->prepare("UPDATE requests SET status = 'quoted', revision = revision + 1 WHERE id = ? AND status IN ('new','review')")->execute([$r['id']]);
     audit('talep', null, 'eposta', 'Talebe e-posta: ' . $r['name'] . ' → ' . implode(', ', $to), null, null, db_main());
     return ['ok' => true];
 }
@@ -334,7 +338,7 @@ function mail_fiyat_tablosu($t): ?array {
 }
 
 /** Şablonlu kurumsal maili hazırlar ve gönderir; hata olursa kaydını yazıp hatayı geçirir. Döner: kayıt alanları. */
-function mail_kurumsal_gonder(array $to, array $cc, string $subject, string $body, array $in, string $logId): void {
+function mail_kurumsal_gonder(array $to, array $cc, string $subject, string $body, array $in, string $logId): string {
     $files = talep_reply_files($in['files'] ?? []);
     $ekNot = $files ? "\n\n[Ekler: " . implode(', ', array_column($files, 'name')) . ']' : '';
     $tablo = mail_fiyat_tablosu($in['tablo'] ?? null);
@@ -345,13 +349,52 @@ function mail_kurumsal_gonder(array $to, array $cc, string $subject, string $bod
     $log = ['to' => implode(', ', $to), 'cc' => implode(', ', $cc), 'subject' => $subject, 'body' => mb_substr($body . ($tablo ? "\n\n" . $tablo[1] : '') . $ekNot, 0, 20000), 'view' => $view,
         'form' => ['to' => implode(', ', $to), 'cc' => implode(', ', $cc), 'subject' => $subject, 'body' => $body, 'tablo' => is_array($in['tablo'] ?? null) ? $in['tablo'] : null, 'stil' => $stil,
             'ekler' => array_column($files, 'name')]];
+    $tur = (string)($in['tur'] ?? '');
+    $kind = $stil !== '' || $tur === 'alindi' ? 'alindi' : ($tur === 'teklif' || $tablo ? 'teklif' : 'mail');
+    $log['form']['tur'] = $kind === 'mail' ? '' : $kind;
     try {
         mail_send($to, $cc, $subject, $html, $text, null, $mailFiles);
     } catch (ApiError $e) {
-        talep_log_add($logId, 'mail', $log + ['ok' => 0, 'error' => mb_substr($e->getMessage(), 0, 500)]);
+        talep_log_add($logId, $kind, $log + ['ok' => 0, 'error' => mb_substr($e->getMessage(), 0, 500)]);
         throw $e;
     }
-    talep_log_add($logId, 'mail', $log);
+    talep_log_add($logId, $kind, $log);
+    return $kind;
+}
+
+/**
+ * Teklif bekleyenler: "talep alındı" maili gitmiş, aynı adrese sonra fiyat teklifi gitmemiş olanlar.
+ * Adres (ilk alıcı) bazında bakılır; teklif gidince ya da elle "listeden çıkar" denince düşer.
+ */
+function talep_bekleyenler(): array {
+    need('talep');
+    $rows = q_all("SELECT id, request_id, kind, to_addr, subject, user_name, at FROM talep_log WHERE kind IN ('alindi','teklif','cikar') AND ok = 1 ORDER BY id", [], db_main());
+    $son = [];
+    foreach ($rows as $r) {
+        $k = mb_strtolower(trim(explode(',', (string)$r['to_addr'])[0]));
+        if ($k === '') continue;
+        if ($r['kind'] === 'alindi') $son[$k] = $r; else unset($son[$k]);
+    }
+    $out = array_values($son);
+    usort($out, fn($a, $b) => strcmp($a['at'], $b['at']));
+    $db = talep_db();
+    foreach ($out as &$r) {
+        $r['adres'] = trim(explode(',', (string)$r['to_addr'])[0]);
+        $r['name'] = null;
+        $r['lang'] = is_file(mail_arsiv_dir() . '/' . (int)$r['id'] . '.json') && str_ends_with((string)(json_decode((string)file_get_contents(mail_arsiv_dir() . '/' . (int)$r['id'] . '.json'), true)['stil'] ?? ''), '_en') ? 'en' : 'tr';
+        if ($db && $r['request_id'] !== 'yeni') { $st = $db->prepare('SELECT name FROM requests WHERE id = ?'); $st->execute([$r['request_id']]); $r['name'] = $st->fetchColumn() ?: null; }
+    }
+    return ['rows' => $out];
+}
+
+/** Teklif bekleyenlerden elle çıkar (teklif panel dışından verildiyse ya da gerek kalmadıysa). */
+function talep_bekleyen_cikar(array $in): array {
+    need('talep');
+    if (!empty($_SESSION['egitim'])) throw new ApiError('Eğitim bölümündesiniz.');
+    $to = mail_addr_list((string)($in['to'] ?? ''), 'Adres');
+    if (!$to) throw new ApiError('Adres yok.');
+    talep_log_add((string)($in['request_id'] ?? 'yeni') ?: 'yeni', 'cikar', ['to' => $to[0], 'subject' => 'Teklif bekleyenlerden çıkarıldı']);
+    return ['ok' => true];
 }
 
 /* ---- Talebe bağlı olmayan yeni mail (Talepler → Yeni mail). Kayıtları talep_log'da request_id = 'yeni' ile durur. ---- */
@@ -380,7 +423,7 @@ function mail_yeni(array $in): array {
 
 function mail_yeni_liste(): array {
     need('talep');
-    $rows = q_all("SELECT id, kind, to_addr, cc, subject, body, ok, error, user_name, at FROM talep_log WHERE request_id = 'yeni' ORDER BY id DESC LIMIT 30", [], db_main());
+    $rows = q_all("SELECT id, kind, to_addr, cc, subject, body, ok, error, user_name, at FROM talep_log WHERE request_id = 'yeni' AND kind IN ('mail','alindi','teklif') ORDER BY id DESC LIMIT 30", [], db_main());
     foreach ($rows as &$l) { $l['view'] = is_file(mail_arsiv_dir() . '/' . (int)$l['id'] . '.html'); $l['again'] = is_file(mail_arsiv_dir() . '/' . (int)$l['id'] . '.json'); $l['request_id'] = 'yeni'; }
     return ['rows' => $rows];
 }

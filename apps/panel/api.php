@@ -342,6 +342,8 @@ try {
                 out(talep_get((string)($_GET['id'] ?? '')));
             case 'mail_yeni_liste':
                 out(mail_yeni_liste());
+            case 'talep_bekleyenler':
+                out(talep_bekleyenler());
             case 'mail_kayit':
                 out(mail_kayit((int)($_GET['id'] ?? 0)));
             case 'mail_goruntule':
@@ -582,6 +584,8 @@ try {
             out(talep_update($in));
         case 'talep_reply':
             out(talep_reply($in));
+        case 'talep_bekleyen_cikar':
+            out(talep_bekleyen_cikar($in));
         case 'mail_yeni':
             out(mail_yeni($in));
         case 'mail_onizle':
