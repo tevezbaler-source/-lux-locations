@@ -338,7 +338,8 @@ function mail_fiyat_tablosu($t): ?array {
 }
 
 /** Şablonlu kurumsal maili hazırlar ve gönderir; hata olursa kaydını yazıp hatayı geçirir. Döner: kayıt alanları. */
-function mail_kurumsal_gonder(array $to, array $cc, string $subject, string $body, array $in, string $logId): string {
+/** $gonder verilirse mail_send yerine o çağrılır (gelen kutusundaki maile zincir içinde cevap için): fn($to, $cc, $subject, $html, $text, $files) */
+function mail_kurumsal_gonder(array $to, array $cc, string $subject, string $body, array $in, string $logId, ?callable $gonder = null): string {
     $files = talep_reply_files($in['files'] ?? []);
     $ekNot = $files ? "\n\n[Ekler: " . implode(', ', array_column($files, 'name')) . ']' : '';
     $tablo = mail_fiyat_tablosu($in['tablo'] ?? null);
@@ -353,7 +354,8 @@ function mail_kurumsal_gonder(array $to, array $cc, string $subject, string $bod
     $kind = $stil !== '' || $tur === 'alindi' ? 'alindi' : ($tur === 'teklif' || $tablo ? 'teklif' : 'mail');
     $log['form']['tur'] = $kind === 'mail' ? '' : $kind;
     try {
-        mail_send($to, $cc, $subject, $html, $text, null, $mailFiles);
+        if ($gonder) $gonder($to, $cc, $subject, $html, $text, $mailFiles);
+        else mail_send($to, $cc, $subject, $html, $text, null, $mailFiles);
     } catch (ApiError $e) {
         talep_log_add($logId, $kind, $log + ['ok' => 0, 'error' => mb_substr($e->getMessage(), 0, 500)]);
         throw $e;
@@ -382,6 +384,7 @@ function talep_bekleyenler(): array {
         $r['adres'] = trim(explode(',', (string)$r['to_addr'])[0]);
         $r['name'] = null;
         $r['lang'] = is_file(mail_arsiv_dir() . '/' . (int)$r['id'] . '.json') && str_ends_with((string)(json_decode((string)file_get_contents(mail_arsiv_dir() . '/' . (int)$r['id'] . '.json'), true)['stil'] ?? ''), '_en') ? 'en' : 'tr';
+        if (preg_match('/^g(\d+)$/D', (string)$r['request_id'], $m)) { $r['name'] = q_val('SELECT from_name FROM gelen_mail WHERE id = ?', [(int)$m[1]], db_main()) ?: null; continue; }
         if ($db && $r['request_id'] !== 'yeni') { $st = $db->prepare('SELECT name FROM requests WHERE id = ?'); $st->execute([$r['request_id']]); $r['name'] = $st->fetchColumn() ?: null; }
     }
     return ['rows' => $out];

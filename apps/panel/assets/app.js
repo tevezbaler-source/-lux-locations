@@ -2186,7 +2186,7 @@
       f._sablon = async (i, sor = true) => {
         const t = MAIL_SABLON[i];
         if (sor && f.body.value.trim().length > 60 && !(await confirmBox('Şablon gelsin mi?', 'Yazdığınız mesajın yerine seçtiğiniz şablon gelecek.', 'Şablonu koy'))) return;
-        f.subject.value = t.konu; f.body.value = t.metin; f.stil.value = t.stil || ''; f.tur.value = t.tur || ''; S.dirty = true;
+        if (!f._sabitKonu) f.subject.value = t.konu; f.body.value = t.metin; f.stil.value = t.stil || ''; f.tur.value = t.tur || ''; S.dirty = true;
         if (t.tablo) { const d = qs('details.ft', f); d.open = true; otelYukle(); if (!tb.children.length) satirEkle(); }
         const k = f.body.value.indexOf('['); f.body.focus(); if (k >= 0) f.body.setSelectionRange(k, f.body.value.indexOf(']', k) + 1);
         f._moPlanla();
@@ -2282,6 +2282,7 @@
         <details style="margin-top:10px" id="yeniMailLog"><summary style="cursor:pointer" class="small"><b>Gönderilen yeni mailler</b></summary><div class="small muted">Yükleniyor…</div></details></div>`}
       <div class="muted small" style="margin-bottom:10px">Sitedeki ve uygulamadaki rezervasyon/teklif formlarından gelen istekler. Müşteri aynı talebi WhatsApp'tan da gönderebilir.${S.egitim ? ' <b>Eğitim bölümündesiniz: talepler gerçektir ve burada değiştirilemez.</b>' : ''}</div>
       ${ro ? '' : '<div id="bekleyen"></div>'}
+      ${ro ? '' : '<div id="gelen"></div>'}
       ${S.egitim ? '' : notifyBox}
       ${pt.rows.length ? `<h2 style="margin-top:4px">Acente portalından gelenler <span class="small muted">(${pt.rows.filter((r) => r.status === 'new').length} yeni)</span></h2>
         <div class="tbl-wrap" style="margin-bottom:16px"><table><thead><tr><th>Tarih</th><th>Acente</th><th>Konaklama</th><th>Oda</th><th>Otel tercihi / mesaj</th><th>Durum</th><th>Grup</th></tr></thead><tbody>
@@ -2328,7 +2329,8 @@
         const x = bul(b.dataset.bkTeklif); const i = MAIL_SABLON.findIndex((t) => t.tur === 'teklif' && t.ad.endsWith(x.lang === 'en' ? 'EN' : 'TR'));
         let f;
         const d = x.request_id !== 'yeni' && qs(`details[data-id="${CSS.escape(x.request_id)}"]`, main);
-        if (d) { d.open = true; f = qs('form.rf', d); f.hidden = false; const rb = qs('[data-reply]', d); if (rb) rb.hidden = true; }
+        if (d && d._formAc) f = d._formAc();
+        else if (d) { d.open = true; f = qs('form.rf', d); f.hidden = false; const rb = qs('[data-reply]', d); if (rb) rb.hidden = true; }
         else { const ymb = qs('#yeniMailBtn', main); if (ymb && !ymb.hidden) ymb.click(); f = qs('#yeniMail form.rf', main); }
         f.to.value = x.adres; await f._sablon(i, false); f.scrollIntoView({ behavior: 'smooth', block: 'start' });
       });
@@ -2338,6 +2340,82 @@
         try { await api('talep_bekleyen_cikar', {}, { to: x.adres, request_id: x.request_id }); toast('Listeden çıkarıldı.', 'ok'); route(); } catch (er) { toast(er.message, 'err'); }
       });
     }).catch(() => { bk.innerHTML = ''; });
+    // Gelen kutusu: reservation@ adresine gelen tüm mailler (Microsoft 365'ten, sayfa açılınca en fazla dakikada bir çekilir)
+    const gk = qs('#gelen', main);
+    const GDURUM_CLS = { yeni: 'st-opsiyon', cevaplandi: 'st-konfirme', kapandi: 'st-kapandi' };
+    let gFiltre = 'yeni';
+    const gelenCiz = (r) => {
+      if (!r.ready) {
+        gk.innerHTML = `<div class="panel small muted" style="padding:10px 16px;margin-bottom:12px">📥 <b>Gelen kutusu:</b> reservation@ adresine gelen mailleri burada görmek için Microsoft 365 bağlantısı gerekir${can('users') ? ' (<a href="#/kullanicilar">Kullanıcılar</a> → E-posta gönderimi → Microsoft 365)' : ''}.</div>`;
+        return;
+      }
+      const ara = (p.q || '').toLocaleLowerCase('tr');
+      const rows = ara ? r.rows.filter((g) => [g.from_name, g.from_addr, g.subject, g.preview].join(' ').toLocaleLowerCase('tr').includes(ara)) : r.rows;
+      const say = (k) => rows.filter((g) => !k || g.status === k).length;
+      const gcard = (g) => `<details class="panel gm" data-id="g${g.id}" data-gelen="${g.id}" data-st="${esc(g.status)}" style="padding:10px 14px;margin-bottom:8px">
+          <summary style="cursor:pointer;display:block"><div class="row" style="gap:6px"><b>${esc(g.from_name || g.from_addr)}</b>${g.from_name ? `<span class="small muted">${esc(g.from_addr)}</span>` : ''}${g.has_att ? '<span title="Ekli dosya var">📎</span>' : ''}${g.log.length ? `<span class="small muted">· ${g.log.length} işlem</span>` : ''}
+            <span class="spacer"></span><span class="badge ${GDURUM_CLS[g.status] || ''}">${esc(r.statuses[g.status] || g.status)}</span><span class="small muted">${trDT(g.received_at)}</span></div>
+            <div class="small" style="margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><b>${esc(g.subject || '(konusuz)')}</b> <span class="muted">${esc(g.preview || '')}</span></div></summary>
+          <div class="g-ic" style="margin-top:8px"><div class="small muted">Mail açılıyor…</div></div>
+          ${g.log.length ? `<div style="margin:6px 0 4px">${g.log.map(logRow).join('')}</div>` : ''}
+          <div class="row" style="margin-top:8px"><button type="button" class="primary" data-greply>✉ Şablonla cevap ver</button>
+            <label class="f" style="margin-left:auto">Durum<select data-gst>${Object.entries(r.statuses).map(([k, t]) => `<option value="${k}" ${k === g.status ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label></div>
+        </details>`;
+      const gor = (k) => qsa('details.gm', gk).forEach((d) => { d.hidden = !!k && d.dataset.st !== k; });
+      gk.innerHTML = `<div class="panel" style="padding:12px 16px;margin-bottom:12px;border-left:4px solid #3a5f78">
+          <div class="row"><h2 style="margin:0">📥 Gelen kutusu <span class="small muted">· ${esc(r.kutu)}</span></h2><span class="spacer"></span>
+            <span class="small muted">${r.cekim ? 'son kontrol ' + trDT(r.cekim) : ''}</span><button type="button" id="gYenile">↻ Yenile</button></div>
+          <div class="small muted" style="margin:4px 0 8px">Bu adrese gelen tüm mailler (site formları dahil). Cevap Outlook'taki mail zincirinde kalır; "Talep alındı" gidenler Teklif bekleyenler'e düşer.</div>
+          ${r.error ? `<div class="small" style="color:var(--err);margin-bottom:8px">${esc(r.error)}</div>` : ''}
+          <div class="row" style="margin-bottom:8px">${[['yeni', 'Yeni'], ['cevaplandi', 'Cevaplandı'], ['kapandi', 'Kapandı'], ['', 'Tümü']].map(([k, t]) => `<button type="button" class="btn ${gFiltre === k ? 'primary' : ''}" data-gf="${k}">${t} (${say(k)})</button>`).join('')}</div>
+          <div id="gListe">${rows.map(gcard).join('') || '<div class="empty">Gelen mail yok.</div>'}</div></div>`;
+      gor(gFiltre);
+      qsa('[data-gf]', gk).forEach((b) => b.onclick = () => { gFiltre = b.dataset.gf; qsa('[data-gf]', gk).forEach((x) => x.classList.toggle('primary', x === b)); gor(gFiltre); });
+      qs('#gYenile', gk).onclick = () => gelenYukle(true);
+      qsa('details.gm', gk).forEach((d) => {
+        const g = rows.find((x) => 'g' + x.id === d.dataset.id);
+        const ic = qs('.g-ic', d);
+        let okundu = false;
+        d.addEventListener('toggle', async () => {
+          if (!d.open || okundu) return;
+          okundu = true;
+          try {
+            const m = await api('gelen_oku', { id: g.id });
+            ic.innerHTML = `<div class="small muted" style="margin-bottom:4px">Kime: ${esc(m.to)}${m.cc ? ' · CC: ' + esc(m.cc) : ''}</div>
+              <iframe sandbox="allow-popups allow-popups-to-escape-sandbox" title="Gelen mail" style="width:100%;height:380px;border:1px solid var(--line, #d9e2e8);border-radius:10px;background:#fff;display:block;resize:vertical"></iframe>
+              ${m.ekler.length ? `<div class="row small" style="margin-top:6px;gap:6px">📎 ${m.ekler.map((e) => `<a class="btn" href="api.php?a=gelen_ek&id=${g.id}&ek=${encodeURIComponent(e.id)}">${esc(e.name)} <span class="muted">${Math.max(1, Math.round(e.size / 1024))} KB</span></a>`).join('')}</div>` : ''}`;
+            qs('iframe', ic).srcdoc = m.html;
+          } catch (er) { okundu = false; ic.innerHTML = `<div class="small" style="color:var(--err)">${esc(er.message)}</div>`; }
+        });
+        d._formAc = () => {
+          d.hidden = false; d.open = true;
+          let f = qs('form.rf', d);
+          if (!f) {
+            f = document.createElement('form'); f.className = 'panel rf'; f.dataset.id = 'g' + g.id; f.style.margin = '10px 0 0';
+            const ad = (g.from_name || '').trim();
+            f.innerHTML = mailFormHtml('g' + g.id, { ready: true, to: g.from_addr, subject: /^re:/i.test(g.subject || '') ? g.subject : 'RE: ' + (g.subject || ''), body: ad ? `Sayın ${ad},\n\n` : '' });
+            d.appendChild(f); f._sabitKonu = true; // gelen maile cevapta konu "RE: …" kalır (zincir bozulmasın)
+            mailFormBind(f, { cancel: () => { f.hidden = true; qs('[data-greply]', d).hidden = false; }, send: (b) => api('gelen_cevap', {}, { id: g.id, ...b }) });
+          }
+          f.hidden = false; qs('[data-greply]', d).hidden = true; f._moPlanla();
+          return f;
+        };
+        qs('[data-greply]', d).onclick = () => { const f = d._formAc(); f.body.focus(); f.body.setSelectionRange(f.body.value.length, f.body.value.length); };
+        qs('[data-gst]', d).onchange = async (e) => {
+          try { await api('gelen_guncelle', {}, { id: g.id, status: e.target.value }); g.status = e.target.value; d.dataset.st = g.status; toast('Durum kaydedildi.', 'ok');
+            const bd = qs('summary .badge', d); bd.className = 'badge ' + (GDURUM_CLS[g.status] || ''); bd.textContent = r.statuses[g.status] || g.status;
+            qsa('[data-gf]', gk).forEach((x) => { x.textContent = x.textContent.replace(/\(\d+\)$/, '(' + say(x.dataset.gf) + ')'); });
+            if (gFiltre && g.status !== gFiltre) { d.open = false; gor(gFiltre); } } catch (er) { toast(er.message, 'err'); }
+        };
+      });
+    };
+    const gelenYukle = async (zorla = false) => {
+      if (!gk) return;
+      const b = qs('#gYenile', gk); if (b) { b.disabled = true; b.textContent = 'Bakılıyor…'; }
+      try { gelenCiz(await api('gelen_liste', zorla ? { yenile: 1 } : {})); }
+      catch (er) { gk.innerHTML = `<div class="panel small" style="padding:10px 16px;margin-bottom:12px;color:var(--err)">Gelen kutusu: ${esc(er.message)}</div>`; }
+    };
+    gelenYukle();
     const ym = qs('#yeniMail', main);
     if (ym) {
       const f = qs('form.rf', ym), btn = qs('#yeniMailBtn', main);
@@ -2356,7 +2434,10 @@
       try { k = await api('mail_kayit', { id: b.dataset.tekrar }); } catch (er) { return toast(er.message, 'err'); }
       const rid = b.dataset.rid;
       let f;
-      if (rid && rid !== 'yeni' && (f = qs(`details[data-id="${CSS.escape(rid)}"] form.rf`, main))) {
+      const gd = rid && /^g\d+$/.test(rid) && qs(`details[data-id="${rid}"]`, main);
+      if (gd && gd._formAc) {
+        f = gd._formAc();
+      } else if (rid && rid !== 'yeni' && (f = qs(`details[data-id="${CSS.escape(rid)}"] form.rf`, main))) {
         qs(`details[data-id="${CSS.escape(rid)}"]`, main).open = true;
         f.hidden = false; const rb = qs(`[data-reply="${CSS.escape(rid)}"]`, main); if (rb) rb.hidden = true;
       } else {

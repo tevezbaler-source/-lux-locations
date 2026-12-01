@@ -97,6 +97,8 @@ function lx_migrate(PDO $pdo, bool $withUsers): void {
         $tables['users'] = "id $pk, username VARCHAR(60) NOT NULL UNIQUE, name VARCHAR(120) NOT NULL, pass_hash VARCHAR(255) NOT NULL, role VARCHAR(20) NOT NULL, active INT NOT NULL DEFAULT 1, created_at VARCHAR(19) NULL, last_login VARCHAR(19) NULL";
         $tables['login_attempts'] = "id $pk, ip VARCHAR(64) NOT NULL, username VARCHAR(60) NULL, at VARCHAR(19) NOT NULL";
         // Site taleplerine yapılan işlemler (e-posta cevabı, gruba çevirme); talepler sitenin kendi veritabanında
+        // reservation@ gelen kutusundan panele çekilen mailler (Microsoft 365 Graph); içerik açılınca Microsoft'tan okunur, burada yalnız özet ve durum
+        $tables['gelen_mail'] = "id $pk, graph_key VARCHAR(64) NOT NULL, graph_id VARCHAR(400) NOT NULL, received_at VARCHAR(19) NOT NULL, from_addr VARCHAR(255) NULL, from_name VARCHAR(160) NULL, subject VARCHAR(255) NULL, preview VARCHAR(500) NULL, has_att INT NOT NULL DEFAULT 0, status VARCHAR(12) NOT NULL DEFAULT 'yeni', note $txt NULL, updated_by INT NULL, updated_at VARCHAR(19) NULL";
         // "Beni hatırla": telefon / bilgisayar başına kalıcı giriş anahtarı (yalnız özeti saklanır)
         $tables['user_devices'] = "id $pk, user_id INT NOT NULL, token_hash VARCHAR(64) NOT NULL, device VARCHAR(160) NULL, ip VARCHAR(64) NULL, created_at VARCHAR(19) NOT NULL, last_seen VARCHAR(19) NULL, expires_at VARCHAR(19) NOT NULL, revoked INT NOT NULL DEFAULT 0";
         $tables['talep_log'] = "id $pk, request_id VARCHAR(24) NOT NULL, kind VARCHAR(10) NOT NULL, booking_id INT NULL, to_addr VARCHAR(500) NULL, cc VARCHAR(500) NULL, subject VARCHAR(255) NULL, body $txt NULL, ok INT NOT NULL DEFAULT 1, error VARCHAR(500) NULL, user_id INT NULL, user_name VARCHAR(120) NULL, at VARCHAR(19) NOT NULL";
@@ -196,6 +198,8 @@ function lx_migrate(PDO $pdo, bool $withUsers): void {
         'ix_guest_book' => 'booking_guests(booking_id)',
         'ix_mail_book' => 'mail_log(booking_id)',
         'ix_talep_log' => 'talep_log(request_id)',
+        'ix_gelen_key' => 'gelen_mail(graph_key)',
+        'ix_gelen_at' => 'gelen_mail(received_at)',
         'ix_pay_agency' => 'payments(agency_id, pay_date)',
         'ix_rates_hotel' => 'hotel_rates(hotel_id, date_from)',
         'ix_allot_hotel' => 'hotel_allotments(hotel_id, date_from)',

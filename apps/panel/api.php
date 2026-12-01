@@ -9,6 +9,7 @@ require __DIR__ . '/lib/tcmb.php';
 require __DIR__ . '/lib/mail.php';
 require __DIR__ . '/lib/belge.php';
 require __DIR__ . '/lib/talepler.php';
+require __DIR__ . '/lib/gelen.php';
 require __DIR__ . '/lib/gunluk.php';
 require __DIR__ . '/lib/rapor.php';
 require __DIR__ . '/lib/ekstre.php';
@@ -348,6 +349,12 @@ try {
                 out(mail_kayit((int)($_GET['id'] ?? 0)));
             case 'mail_goruntule':
                 mail_goruntule((int)($_GET['id'] ?? 0));
+            case 'gelen_liste':
+                out(gelen_liste(!empty($_GET['yenile'])));
+            case 'gelen_oku':
+                out(gelen_oku((int)($_GET['id'] ?? 0)));
+            case 'gelen_ek':
+                gelen_ek((int)($_GET['id'] ?? 0), (string)($_GET['ek'] ?? ''));
             case 'mail_settings':
                 need('users');
                 out(mail_settings_public());
@@ -584,6 +591,10 @@ try {
             out(talep_update($in));
         case 'talep_reply':
             out(talep_reply($in));
+        case 'gelen_cevap':
+            out(gelen_cevap($in));
+        case 'gelen_guncelle':
+            out(gelen_guncelle($in));
         case 'talep_bekleyen_cikar':
             out(talep_bekleyen_cikar($in));
         case 'mail_yeni':
