@@ -2080,106 +2080,34 @@
     } };
   }
 
-  /* ================= TALEPLER (site ve uygulama formları) ================= */
-  async function viewRequests(main, p) {
-    const [d, pt] = await Promise.all([api('talepler', { durum: p.durum || '', q: p.q || '' }), api('portal_talepler').catch(() => ({ rows: [], statuses: {} }))]);
-    const set = (o) => go('#/talepler?' + new URLSearchParams(Object.entries(Object.assign({}, p, o)).filter(([, v]) => v)).toString());
-    const total = Object.values(d.counts).reduce((a, b) => a + b, 0);
-    const cls = { new: 'st-opsiyon', review: 'st-konaklamada', quoted: 'st-teklif', confirmed: 'st-konfirme', closed: 'st-kapandi' };
-    const chip = (k, t, n) => `<a class="btn ${(p.durum || '') === k ? 'primary' : ''}" href="#/talepler?${new URLSearchParams(Object.entries({ durum: k, q: p.q || '' }).filter(([, v]) => v))}">${esc(t)} (${n})</a>`;
-    const ro = !can('talep') || S.egitim;
-    const logRow = (l) => l.kind === 'tekne'
-      ? `<div class="small">✓ <a href="#/tekne-rez/${l.booking_id}">Tekne rezervasyonu ${esc(l.booking_code || '#' + l.booking_id)}</a> açıldı · ${esc(l.user_name || '')} ${trDT(l.at)}</div>`
-      : l.kind === 'grup'
-      ? `<div class="small">✓ <a href="#/grup/${l.booking_id}">Grup ${esc(l.booking_code || '#' + l.booking_id)}</a> açıldı · ${esc(l.user_name || '')} ${trDT(l.at)}</div>`
-      : `<details class="small" style="margin:2px 0"><summary style="cursor:pointer">${+l.ok ? '✓ E-posta gönderildi' : '<span style="color:var(--err)">✗ E-posta gönderilemedi</span>'}: ${esc(l.to_addr)}${l.cc ? ` (CC ${esc(l.cc)})` : ''} · ${esc(l.user_name || '')} ${trDT(l.at)}</summary>
-          <div style="white-space:pre-wrap;margin:4px 0 6px 14px" class="muted"><b>${esc(l.subject || '')}</b>\n${esc(l.body || '')}${l.error ? '\n' + esc(l.error) : ''}</div></details>`;
-    const card = (r) => {
-      const digits = (r.phone || '').replace(/\D/g, '');
-      const cat = d.categories[r.category] || r.category;
-      return `<details class="panel" data-id="${esc(r.id)}" ${r.status === 'new' || p.q === r.id ? 'open' : ''} style="padding:12px 16px;margin-bottom:10px">
-        <summary class="row" style="cursor:pointer"><b>${esc(r.name)}</b><span class="muted">${esc(cat)}</span>${r.log.length ? `<span class="small muted">· ${r.log.length} işlem</span>` : ''}
-          <span class="spacer"></span><span class="badge ${cls[r.status] || 'st-teklif'}">${esc(d.statuses[r.status] || r.status)}</span><span class="small muted">${trDT(r.at)}</span></summary>
-        <div style="margin-top:10px">
-          <div class="small">${r.phone ? `Telefon: <a href="tel:${esc(r.phone)}">${esc(r.phone)}</a>${digits ? ` · <a href="https://wa.me/${digits}" target="_blank" rel="noopener">WhatsApp ↗</a>` : ''}<br>` : ''}
-            ${r.email ? `E-posta: <a href="mailto:${esc(r.email)}">${esc(r.email)}</a><br>` : ''}${r.travel_date ? `Tarih: ${esc(r.travel_date)}` : ''}</div>
-          <div dir="auto" style="white-space:pre-wrap;background:var(--bg);border-radius:8px;padding:10px;margin:8px 0">${esc(r.message)}</div>
-          ${r.log.length ? `<div style="margin:6px 0 10px">${r.log.map(logRow).join('')}</div>` : ''}
-          <form class="row tf" style="align-items:flex-end">
-            <label class="f">Durum<select name="status" ${ro ? 'disabled' : ''}>${Object.entries(d.statuses).map(([k, t]) => `<option value="${k}" ${k === r.status ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
-            <label class="f" style="flex:1;min-width:220px">İç not<textarea name="note" rows="2" maxlength="2000" ${ro ? 'disabled' : ''}>${esc(r.note || '')}</textarea></label>
-            ${ro ? '' : `<input type="hidden" name="id" value="${esc(r.id)}"><input type="hidden" name="revision" value="${r.revision}"><button class="primary">Kaydet</button>`}
-          </form>
-          ${ro ? '' : `<div class="row" style="margin-top:10px">
-            <button type="button" data-reply="${esc(r.id)}">✉ E-postayla cevap ver</button>
-            ${can('booking') ? `<a class="btn" href="#/grup/yeni?talep=${esc(r.id)}">→ Gruba çevir</a>` : ''}${can('boat') ? `<a class="btn" href="#/tekne-rez/yeni?talep=${esc(r.id)}">→ Tekne rezervasyonuna çevir</a>` : ''}</div>
-          <form class="panel rf" data-id="${esc(r.id)}" hidden style="margin:10px 0 0">
-            ${d.mail_ready ? '' : '<div class="small" style="color:var(--err);margin-bottom:8px">E-posta gönderimi ayarlı değil (Kullanıcılar → E-posta gönderimi).</div>'}
+  /* Kurumsal mail formu: Talepler'deki cevap formu ve "Yeni mail" aynı formu kullanır */
+  function mailFormHtml(key, o) {
+    return `            ${o.ready ? '' : '<div class="small" style="color:var(--err);margin-bottom:8px">E-posta gönderimi ayarlı değil (Kullanıcılar → E-posta gönderimi).</div>'}
             <div class="grid-form">
-              <label class="f">Kime<input name="to" value="${esc(r.email || '')}" placeholder="musteri@ornek.com" required></label>
+              <label class="f">Kime<input name="to" value="${esc(o.to || '')}" placeholder="musteri@ornek.com" required></label>
               <label class="f">Kopya (CC)<input name="cc" placeholder="İsteğe bağlı, virgülle"></label>
               <div class="f wide"><span>Hazır şablon</span><div class="row" style="gap:6px;flex-wrap:wrap">${MAIL_SABLON.map((t, i) => `<button type="button" class="btn" data-sablon="${i}">${esc(t.ad)}</button>`).join('')}</div></div>
-              <label class="f wide">Konu<input name="subject" value="${esc('Lux Locations · ' + cat)}"></label>
-              <label class="f wide">Mesaj<textarea name="body" rows="10" required>${esc(`Sayın ${r.name},\n\nTalebiniz için teşekkür ederiz.\n\n`)}</textarea></label>
+              <label class="f wide">Konu<input name="subject" value="${esc(o.subject || '')}"></label>
+              <label class="f wide">Mesaj<textarea name="body" rows="10" required>${esc(o.body || '')}</textarea></label>
               <details class="f wide ft"><summary style="cursor:pointer"><b>Fiyat tablosu</b> <span class="small muted">· otelleri satır satır yazın, mailde logolu tablo olarak görünür</span></summary>
                 <div class="row" style="gap:8px;margin:8px 0;align-items:flex-end;flex-wrap:wrap">
                   <label class="f">Başlık (boş kalırsa tarihlerden)<input data-ft="baslik" placeholder="04.05.2027 - 10.05.2027"></label>
                   <label class="f">Para birimi<select data-ft="pb"><option value="EUR">€ Euro</option><option value="USD">$ Dolar</option><option value="TRY">₺ TL</option><option value="GBP">£ Sterlin</option></select></label>
                 </div>
                 <div class="tbl-wrap"><table class="ft-t"><thead><tr><th>Şehir</th><th>Giriş</th><th>Çıkış</th><th>Gece</th><th>Yıldız</th><th>Otel</th><th>Pansiyon</th><th>SNGL</th><th>DBL</th><th>TRPL</th><th></th></tr></thead><tbody></tbody></table></div>
-                <datalist id="ft-oteller-${esc(r.id)}"></datalist>
+                <datalist id="ft-oteller-${esc(key)}"></datalist>
                 <div class="row" style="margin-top:6px"><button type="button" data-ft-ekle>+ Satır ekle</button><span class="small muted">Yeni satır, bir öncekinin çıkış tarihinden başlar. Tablo mesajdaki <b>[TABLO]</b> satırının yerine gelir.</span></div>
               </details>
               <label class="f wide">Ek (görsel, PDF)<input type="file" name="ekler" accept="image/png,image/jpeg,image/gif,image/webp,application/pdf" multiple>
                 <span class="small muted">Görseller mailin içinde görünür: mesajda <b>[TABLO]</b> yazan satırın yerine, yoksa mesajın sonuna gelir. PDF ek olarak gider. En fazla 5 dosya, toplam 3 MB.</span></label>
             </div>
-            <div class="row" style="margin-top:8px"><span class="small muted">reservation@ adresinden gider; gönderilen mail burada kayıtlı kalır.</span><span class="spacer"></span><button type="button" data-cancel>Vazgeç</button><button class="primary">Gönder</button></div>
-          </form>`}
-        </div></details>`;
-    };
-    const nt = d.notify;
-    const notifyBox = nt ? `<details class="panel" style="padding:12px 16px;margin-bottom:12px" ${p.ayar ? 'open' : ''}>
-        <summary style="cursor:pointer"><b>Yeni talep bildirimi</b> <span class="small muted">· ${nt.recipients.length ? esc(nt.recipients.join(', ')) : 'alıcı yok'}</span></summary>
-        ${nt.sender || nt.recipients.length ? `<form id="nf" class="row" style="margin-top:10px;align-items:flex-end">
-          <label class="f" style="flex:1;min-width:260px">Bildirim gidecek adresler (virgülle, en fazla 10)<input name="recipients" value="${esc(nt.recipients.join(', '))}" required></label>
-          <button class="primary">Kaydet</button><button type="button" id="ntest">Deneme gönder</button></form>
-          <div class="small muted" style="margin-top:6px">Siteden ya da uygulamadan yeni talep gelince bu adreslere haber gider. Gönderen: ${esc(nt.sender || '—')}${nt.ready ? ' · gönderim şifresi kayıtlı' : ''}.</div>`
-        : '<div class="small muted" style="margin-top:8px">Sitede e-posta bildirimi henüz kurulmamış.</div>'}</details>` : '';
-    main.innerHTML = `<div class="row"><h1>Talepler</h1><span class="spacer"></span>
-        <form id="tq" class="row"><input name="q" value="${esc(p.q || '')}" placeholder="İsim, telefon, e-posta, mesaj ara"><button>Ara</button></form></div>
-      <div class="muted small" style="margin-bottom:10px">Sitedeki ve uygulamadaki rezervasyon/teklif formlarından gelen istekler. Müşteri aynı talebi WhatsApp'tan da gönderebilir.${S.egitim ? ' <b>Eğitim bölümündesiniz: talepler gerçektir ve burada değiştirilemez.</b>' : ''}</div>
-      ${S.egitim ? '' : notifyBox}
-      ${pt.rows.length ? `<h2 style="margin-top:4px">Acente portalından gelenler <span class="small muted">(${pt.rows.filter((r) => r.status === 'new').length} yeni)</span></h2>
-        <div class="tbl-wrap" style="margin-bottom:16px"><table><thead><tr><th>Tarih</th><th>Acente</th><th>Konaklama</th><th>Oda</th><th>Otel tercihi / mesaj</th><th>Durum</th><th>Grup</th></tr></thead><tbody>
-        ${pt.rows.map((r) => `<tr><td class="nowrap small">${trDT(r.created_at)}<br><span class="muted">${esc(r.user_name || '')}</span></td><td><a href="#/acente/${r.agency_id}">${esc(r.agency || '')}</a></td>
-          <td class="nowrap">${trDate(r.check_in)} – ${trDate(r.check_out)}<br><span class="small muted">${esc(r.board || '')}${r.pax ? ' · ' + r.pax + ' kişi' : ''}</span></td><td>${esc(r.rooms || '')}</td>
-          <td class="small" style="max-width:320px;white-space:pre-wrap" dir="auto">${r.hotel_pref ? '<b>' + esc(r.hotel_pref) + '</b>\n' : ''}${esc(r.message || '')}</td>
-          <td><select data-pts="${r.id}" ${S.egitim ? 'disabled' : ''}>${Object.entries(pt.statuses).map(([k, t]) => `<option value="${k}" ${k === r.status ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></td>
-          <td class="nowrap">${r.booking_id ? `<a href="#/grup/${r.booking_id}">${esc(r.booking_code || '#' + r.booking_id)}</a>` : can('booking') && !S.egitim ? `<a class="btn" href="#/grup/yeni?ptalep=${r.id}">Gruba çevir</a>` : '—'}</td></tr>`).join('')}
-        </tbody></table></div><h2>Site ve uygulama talepleri</h2>` : ''}
-      ${d.ready ? `<div class="row" style="margin-bottom:12px">${chip('', 'Tümü', total)}${Object.entries(d.statuses).map(([k, t]) => chip(k, t, d.counts[k] || 0)).join('')}</div>
-      ${d.rows.map(card).join('') || '<div class="empty">Bu listede talep yok.</div>'}` : '<div class="empty">Talepler veritabanı bulunamadı. Siteden henüz talep gelmemiş olabilir.</div>'}`;
-    const tq = qs('#tq', main);
-    tq.onsubmit = (e) => { e.preventDefault(); set({ q: tq.q.value.trim() }); };
-    qsa('[data-pts]', main).forEach((sel) => sel.onchange = async () => {
-      try { await api('portal_talep_guncelle', {}, { id: +sel.dataset.pts, status: sel.value }); toast('Acente talebi güncellendi; acente durumu portalda görür.', 'ok'); } catch (er) { toast(er.message, 'err'); route(); }
-    });
-    qsa('form.tf', main).forEach((f) => {
+            <div class="row" style="margin-top:8px"><span class="small muted">reservation@ adresinden gider; gönderilen mail burada kayıtlı kalır.</span><span class="spacer"></span><button type="button" data-cancel>Vazgeç</button><button type="button" data-onizle>👁 Önizle</button><button class="primary">Gönder</button></div>
+          `;
+  }
+  const dosyaOku = (list) => Promise.all(list.map((x) => new Promise((ok, no) => { const rd = new FileReader(); rd.onload = () => ok({ name: x.name, data: String(rd.result).split(',')[1] }); rd.onerror = no; rd.readAsDataURL(x); })));
+  function mailFormBind(f, o) {
       f.oninput = () => { S.dirty = true; };
-      f.onsubmit = async (e) => {
-        e.preventDefault();
-        const b = Object.fromEntries(new FormData(f));
-        try { await api('talep_update', {}, { ...b, revision: +b.revision }); S.dirty = false; toast('Talep güncellendi.', 'ok'); route(); } catch (er) { toast(er.message, 'err'); }
-      };
-    });
-    qsa('[data-reply]', main).forEach((btn) => btn.onclick = () => {
-      const f = qs(`form.rf[data-id="${btn.dataset.reply}"]`, main);
-      f.hidden = false; btn.hidden = true; (f.to.value ? f.body : f.to).focus();
-      const len = f.body.value.length; f.body.setSelectionRange(len, len);
-    });
-    qsa('form.rf', main).forEach((f) => {
-      f.oninput = () => { S.dirty = true; };
-      qs('[data-cancel]', f).onclick = () => { f.hidden = true; qs(`[data-reply="${f.dataset.id}"]`, main).hidden = false; };
+      qs('[data-cancel]', f).onclick = o.cancel;
       // Fiyat tablosu satırları
       const tb = qs('.ft-t tbody', f), dl = qs('datalist', f);
       let otelMap = null;
@@ -2226,26 +2154,139 @@
         if (t.tablo) { const d = qs('details.ft', f); d.open = true; otelYukle(); if (!tb.children.length) satirEkle(); }
         const k = f.body.value.indexOf('['); f.body.focus(); if (k >= 0) f.body.setSelectionRange(k, f.body.value.indexOf(']', k) + 1);
       });
-      f.onsubmit = async (e) => {
-        e.preventDefault();
+      const topla = () => {
         const b = Object.fromEntries(new FormData(f));
         delete b.ekler;
         const dosyalar = [...f.ekler.files];
-        if (dosyalar.length > 5) return toast('En fazla 5 dosya eklenebilir.', 'err');
-        if (dosyalar.reduce((t, x) => t + x.size, 0) > 3 * 1024 * 1024) return toast('Ekler toplamı 3 MB\'ı geçemez.', 'err');
+        if (dosyalar.length > 5) { toast('En fazla 5 dosya eklenebilir.', 'err'); return null; }
+        if (dosyalar.reduce((t, x) => t + x.size, 0) > 3 * 1024 * 1024) { toast('Ekler toplamı 3 MB\'ı geçemez.', 'err'); return null; }
         b.tablo = tabloTopla();
         if (b.tablo && b.tablo.baslik) for (const k of ['subject', 'body']) b[k] = b[k].replace(/\[(tarih aralığı|date range)\]/g, b.tablo.baslik);
+        return [b, dosyalar];
+      };
+      qs('[data-onizle]', f).onclick = async () => {
+        const t = topla(); if (!t) return;
+        const [b, dosyalar] = t;
+        if (!b.body.trim()) return toast('Önce mesajı yazın.', 'err');
+        try {
+          const r = await api('mail_onizle', {}, { body: b.body, tablo: b.tablo, files: await dosyaOku(dosyalar.filter((x) => x.type !== 'application/pdf')) });
+          const w = window.open('', '_blank');
+          if (!w) return toast('Önizleme penceresi açılamadı; tarayıcının açılır pencere engelini kaldırın.', 'err');
+          w.document.open(); w.document.write(r.html.replace(/<body[^>]*>/, (m) => m + `<div style="font:14px Arial,sans-serif;background:#fff8e1;padding:10px 16px;border-bottom:1px solid #e0c97a"><b>Önizleme (gönderilmedi)</b> · Konu: ${esc(b.subject)} · Kime: ${esc(b.to)}${dosyalar.some((x) => x.type === 'application/pdf') ? ' · PDF ek olarak gidecek' : ''}</div>`)); w.document.close();
+        } catch (er) { toast(er.message, 'err'); }
+      };
+      f.onsubmit = async (e) => {
+        e.preventDefault();
+        const t = topla(); if (!t) return;
+        const [b, dosyalar] = t;
         if (/^\s*\[TABLO\]\s*$/m.test(b.body) && !b.tablo && !dosyalar.length && !(await confirmBox('Fiyat tablosu boş', 'Mesajda [TABLO] yazıyor ama tabloya otel girilmedi ve görsel eklenmedi. Yine de gönderilsin mi?', 'Yine de gönder'))) return;
         const acik = (b.subject + '\n' + b.body).match(/\[(?!GÖRSEL\]|TABLO\])[^\]\n]{1,40}\]/);
         if (acik && !(await confirmBox('Doldurulmamış yer var', `Mesajda <b>${esc(acik[0])}</b> duruyor. Yine de gönderilsin mi?`, 'Yine de gönder'))) return;
         if (!(await confirmBox('E-posta gönderilsin mi?', `<b>${esc(b.to)}</b>${b.cc ? ' (CC ' + esc(b.cc) + ')' : ''} adresine "${esc(b.subject)}" konulu mail reservation@ adresinden logolu kurumsal görünümle gidecek.${dosyalar.length ? '<br>Ekler: ' + dosyalar.map((x) => esc(x.name)).join(', ') : ''}`, 'Gönder'))) return;
         const sb = qs('button.primary', f); sb.disabled = true; sb.textContent = 'Gönderiliyor…';
         try {
-          b.files = await Promise.all(dosyalar.map((x) => new Promise((ok, no) => { const rd = new FileReader(); rd.onload = () => ok({ name: x.name, data: String(rd.result).split(',')[1] }); rd.onerror = no; rd.readAsDataURL(x); })));
-          await api('talep_reply', {}, { id: f.dataset.id, ...b }); S.dirty = false; toast('E-posta gönderildi.', 'ok'); route(); }
+          b.files = await dosyaOku(dosyalar);
+          await o.send(b); S.dirty = false; toast('E-posta gönderildi.', 'ok'); route(); }
         catch (er) { toast(er.message, 'err'); sb.disabled = false; sb.textContent = 'Gönder'; }
       };
+  }
+
+  /* ================= TALEPLER (site ve uygulama formları) ================= */
+  async function viewRequests(main, p) {
+    const [d, pt] = await Promise.all([api('talepler', { durum: p.durum || '', q: p.q || '' }), api('portal_talepler').catch(() => ({ rows: [], statuses: {} }))]);
+    const set = (o) => go('#/talepler?' + new URLSearchParams(Object.entries(Object.assign({}, p, o)).filter(([, v]) => v)).toString());
+    const total = Object.values(d.counts).reduce((a, b) => a + b, 0);
+    const cls = { new: 'st-opsiyon', review: 'st-konaklamada', quoted: 'st-teklif', confirmed: 'st-konfirme', closed: 'st-kapandi' };
+    const chip = (k, t, n) => `<a class="btn ${(p.durum || '') === k ? 'primary' : ''}" href="#/talepler?${new URLSearchParams(Object.entries({ durum: k, q: p.q || '' }).filter(([, v]) => v))}">${esc(t)} (${n})</a>`;
+    const ro = !can('talep') || S.egitim;
+    const logRow = (l) => l.kind === 'tekne'
+      ? `<div class="small">✓ <a href="#/tekne-rez/${l.booking_id}">Tekne rezervasyonu ${esc(l.booking_code || '#' + l.booking_id)}</a> açıldı · ${esc(l.user_name || '')} ${trDT(l.at)}</div>`
+      : l.kind === 'grup'
+      ? `<div class="small">✓ <a href="#/grup/${l.booking_id}">Grup ${esc(l.booking_code || '#' + l.booking_id)}</a> açıldı · ${esc(l.user_name || '')} ${trDT(l.at)}</div>`
+      : `<details class="small" style="margin:2px 0"><summary style="cursor:pointer">${+l.ok ? '✓ E-posta gönderildi' : '<span style="color:var(--err)">✗ E-posta gönderilemedi</span>'}: ${esc(l.to_addr)}${l.cc ? ` (CC ${esc(l.cc)})` : ''} · ${esc(l.user_name || '')} ${trDT(l.at)}</summary>
+          <div style="white-space:pre-wrap;margin:4px 0 6px 14px" class="muted"><b>${esc(l.subject || '')}</b>\n${esc(l.body || '')}${l.error ? '\n' + esc(l.error) : ''}</div></details>`;
+    const card = (r) => {
+      const digits = (r.phone || '').replace(/\D/g, '');
+      const cat = d.categories[r.category] || r.category;
+      return `<details class="panel" data-id="${esc(r.id)}" ${r.status === 'new' || p.q === r.id ? 'open' : ''} style="padding:12px 16px;margin-bottom:10px">
+        <summary class="row" style="cursor:pointer"><b>${esc(r.name)}</b><span class="muted">${esc(cat)}</span>${r.log.length ? `<span class="small muted">· ${r.log.length} işlem</span>` : ''}
+          <span class="spacer"></span><span class="badge ${cls[r.status] || 'st-teklif'}">${esc(d.statuses[r.status] || r.status)}</span><span class="small muted">${trDT(r.at)}</span></summary>
+        <div style="margin-top:10px">
+          <div class="small">${r.phone ? `Telefon: <a href="tel:${esc(r.phone)}">${esc(r.phone)}</a>${digits ? ` · <a href="https://wa.me/${digits}" target="_blank" rel="noopener">WhatsApp ↗</a>` : ''}<br>` : ''}
+            ${r.email ? `E-posta: <a href="mailto:${esc(r.email)}">${esc(r.email)}</a><br>` : ''}${r.travel_date ? `Tarih: ${esc(r.travel_date)}` : ''}</div>
+          <div dir="auto" style="white-space:pre-wrap;background:var(--bg);border-radius:8px;padding:10px;margin:8px 0">${esc(r.message)}</div>
+          ${r.log.length ? `<div style="margin:6px 0 10px">${r.log.map(logRow).join('')}</div>` : ''}
+          <form class="row tf" style="align-items:flex-end">
+            <label class="f">Durum<select name="status" ${ro ? 'disabled' : ''}>${Object.entries(d.statuses).map(([k, t]) => `<option value="${k}" ${k === r.status ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
+            <label class="f" style="flex:1;min-width:220px">İç not<textarea name="note" rows="2" maxlength="2000" ${ro ? 'disabled' : ''}>${esc(r.note || '')}</textarea></label>
+            ${ro ? '' : `<input type="hidden" name="id" value="${esc(r.id)}"><input type="hidden" name="revision" value="${r.revision}"><button class="primary">Kaydet</button>`}
+          </form>
+          ${ro ? '' : `<div class="row" style="margin-top:10px">
+            <button type="button" data-reply="${esc(r.id)}">✉ E-postayla cevap ver</button>
+            ${can('booking') ? `<a class="btn" href="#/grup/yeni?talep=${esc(r.id)}">→ Gruba çevir</a>` : ''}${can('boat') ? `<a class="btn" href="#/tekne-rez/yeni?talep=${esc(r.id)}">→ Tekne rezervasyonuna çevir</a>` : ''}</div>
+          <form class="panel rf" data-id="${esc(r.id)}" hidden style="margin:10px 0 0">${mailFormHtml(r.id, { ready: d.mail_ready, to: r.email || '', subject: 'Lux Locations · ' + cat, body: `Sayın ${r.name},\n\nTalebiniz için teşekkür ederiz.\n\n` })}</form>`}
+        </div></details>`;
+    };
+    const nt = d.notify;
+    const notifyBox = nt ? `<details class="panel" style="padding:12px 16px;margin-bottom:12px" ${p.ayar ? 'open' : ''}>
+        <summary style="cursor:pointer"><b>Yeni talep bildirimi</b> <span class="small muted">· ${nt.recipients.length ? esc(nt.recipients.join(', ')) : 'alıcı yok'}</span></summary>
+        ${nt.sender || nt.recipients.length ? `<form id="nf" class="row" style="margin-top:10px;align-items:flex-end">
+          <label class="f" style="flex:1;min-width:260px">Bildirim gidecek adresler (virgülle, en fazla 10)<input name="recipients" value="${esc(nt.recipients.join(', '))}" required></label>
+          <button class="primary">Kaydet</button><button type="button" id="ntest">Deneme gönder</button></form>
+          <div class="small muted" style="margin-top:6px">Siteden ya da uygulamadan yeni talep gelince bu adreslere haber gider. Gönderen: ${esc(nt.sender || '—')}${nt.ready ? ' · gönderim şifresi kayıtlı' : ''}.</div>`
+        : '<div class="small muted" style="margin-top:8px">Sitede e-posta bildirimi henüz kurulmamış.</div>'}</details>` : '';
+    main.innerHTML = `<div class="row"><h1>Talepler</h1><span class="spacer"></span>
+        ${ro ? '' : '<button type="button" class="primary" id="yeniMailBtn">✉ Yeni mail</button>'}
+        <form id="tq" class="row"><input name="q" value="${esc(p.q || '')}" placeholder="İsim, telefon, e-posta, mesaj ara"><button>Ara</button></form></div>
+      ${ro ? '' : `<div class="panel" id="yeniMail" hidden style="padding:12px 16px;margin-bottom:12px"><h2 style="margin-top:0">Yeni mail</h2>
+        <div class="small muted" style="margin-bottom:8px">Bir talebe bağlı olmadan, logolu kurumsal görünümle mail gönderin (müşteriye teklif, kendinize deneme…).</div>
+        <form class="rf" data-id="yeni">${mailFormHtml('yeni', { ready: d.mail_ready })}</form>
+        <details style="margin-top:10px" id="yeniMailLog"><summary style="cursor:pointer" class="small"><b>Gönderilen yeni mailler</b></summary><div class="small muted">Yükleniyor…</div></details></div>`}
+      <div class="muted small" style="margin-bottom:10px">Sitedeki ve uygulamadaki rezervasyon/teklif formlarından gelen istekler. Müşteri aynı talebi WhatsApp'tan da gönderebilir.${S.egitim ? ' <b>Eğitim bölümündesiniz: talepler gerçektir ve burada değiştirilemez.</b>' : ''}</div>
+      ${S.egitim ? '' : notifyBox}
+      ${pt.rows.length ? `<h2 style="margin-top:4px">Acente portalından gelenler <span class="small muted">(${pt.rows.filter((r) => r.status === 'new').length} yeni)</span></h2>
+        <div class="tbl-wrap" style="margin-bottom:16px"><table><thead><tr><th>Tarih</th><th>Acente</th><th>Konaklama</th><th>Oda</th><th>Otel tercihi / mesaj</th><th>Durum</th><th>Grup</th></tr></thead><tbody>
+        ${pt.rows.map((r) => `<tr><td class="nowrap small">${trDT(r.created_at)}<br><span class="muted">${esc(r.user_name || '')}</span></td><td><a href="#/acente/${r.agency_id}">${esc(r.agency || '')}</a></td>
+          <td class="nowrap">${trDate(r.check_in)} – ${trDate(r.check_out)}<br><span class="small muted">${esc(r.board || '')}${r.pax ? ' · ' + r.pax + ' kişi' : ''}</span></td><td>${esc(r.rooms || '')}</td>
+          <td class="small" style="max-width:320px;white-space:pre-wrap" dir="auto">${r.hotel_pref ? '<b>' + esc(r.hotel_pref) + '</b>\n' : ''}${esc(r.message || '')}</td>
+          <td><select data-pts="${r.id}" ${S.egitim ? 'disabled' : ''}>${Object.entries(pt.statuses).map(([k, t]) => `<option value="${k}" ${k === r.status ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></td>
+          <td class="nowrap">${r.booking_id ? `<a href="#/grup/${r.booking_id}">${esc(r.booking_code || '#' + r.booking_id)}</a>` : can('booking') && !S.egitim ? `<a class="btn" href="#/grup/yeni?ptalep=${r.id}">Gruba çevir</a>` : '—'}</td></tr>`).join('')}
+        </tbody></table></div><h2>Site ve uygulama talepleri</h2>` : ''}
+      ${d.ready ? `<div class="row" style="margin-bottom:12px">${chip('', 'Tümü', total)}${Object.entries(d.statuses).map(([k, t]) => chip(k, t, d.counts[k] || 0)).join('')}</div>
+      ${d.rows.map(card).join('') || '<div class="empty">Bu listede talep yok.</div>'}` : '<div class="empty">Talepler veritabanı bulunamadı. Siteden henüz talep gelmemiş olabilir.</div>'}`;
+    const tq = qs('#tq', main);
+    tq.onsubmit = (e) => { e.preventDefault(); set({ q: tq.q.value.trim() }); };
+    qsa('[data-pts]', main).forEach((sel) => sel.onchange = async () => {
+      try { await api('portal_talep_guncelle', {}, { id: +sel.dataset.pts, status: sel.value }); toast('Acente talebi güncellendi; acente durumu portalda görür.', 'ok'); } catch (er) { toast(er.message, 'err'); route(); }
     });
+    qsa('form.tf', main).forEach((f) => {
+      f.oninput = () => { S.dirty = true; };
+      f.onsubmit = async (e) => {
+        e.preventDefault();
+        const b = Object.fromEntries(new FormData(f));
+        try { await api('talep_update', {}, { ...b, revision: +b.revision }); S.dirty = false; toast('Talep güncellendi.', 'ok'); route(); } catch (er) { toast(er.message, 'err'); }
+      };
+    });
+    qsa('[data-reply]', main).forEach((btn) => btn.onclick = () => {
+      const f = qs(`form.rf[data-id="${btn.dataset.reply}"]`, main);
+      f.hidden = false; btn.hidden = true; (f.to.value ? f.body : f.to).focus();
+      const len = f.body.value.length; f.body.setSelectionRange(len, len);
+    });
+    const ym = qs('#yeniMail', main);
+    if (ym) {
+      const f = qs('form.rf', ym), btn = qs('#yeniMailBtn', main);
+      btn.onclick = () => { ym.hidden = false; btn.hidden = true; f.to.focus(); };
+      mailFormBind(f, { cancel: () => { ym.hidden = true; btn.hidden = false; }, send: (b) => api('mail_yeni', {}, b) });
+      qs('#yeniMailLog', ym).ontoggle = async (e) => {
+        if (!e.target.open) return;
+        const box = qs('#yeniMailLog > div', ym);
+        try { const r = await api('mail_yeni_liste'); box.outerHTML = `<div>${r.rows.map(logRow).join('') || '<div class="small muted">Henüz yeni mail gönderilmedi.</div>'}</div>`; } catch (er) { box.textContent = er.message; }
+      };
+    }
+    qsa('details[data-id] form.rf', main).forEach((f) => mailFormBind(f, {
+      cancel: () => { f.hidden = true; qs(`[data-reply="${f.dataset.id}"]`, main).hidden = false; },
+      send: (b) => api('talep_reply', {}, { id: f.dataset.id, ...b }),
+    }));
     const nf = qs('#nf', main);
     if (nf) {
       nf.onsubmit = async (e) => { e.preventDefault(); try { const r = await api('talep_notify_save', {}, { recipients: nf.recipients.value }); toast('Bildirim alıcıları kaydedildi: ' + r.recipients.join(', '), 'ok'); set({ ayar: '1' }); } catch (er) { toast(er.message, 'err'); } };

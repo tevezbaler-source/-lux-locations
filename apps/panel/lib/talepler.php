@@ -122,17 +122,7 @@ function talep_reply(array $in): array {
     $body = trim((string)($in['body'] ?? ''));
     if ($body === '') throw new ApiError('Mesajı yazın.');
     if (mb_strlen($body) > 20000) throw new ApiError('Mesaj çok uzun.');
-    $files = talep_reply_files($in['files'] ?? []);
-    $ekNot = $files ? "\n\n[Ekler: " . implode(', ', array_column($files, 'name')) . ']' : '';
-    $tablo = mail_fiyat_tablosu($in['tablo'] ?? null);
-    [$html, $text, $mailFiles] = mail_kurumsal($body, $files, $tablo);
-    $log = ['to' => implode(', ', $to), 'cc' => implode(', ', $cc), 'subject' => $subject, 'body' => mb_substr($body . ($tablo ? "\n\n" . $tablo[1] : '') . $ekNot, 0, 20000)];
-    try {
-        mail_send($to, $cc, $subject, $html, $text, null, $mailFiles);
-    } catch (ApiError $e) {
-        talep_log_add($r['id'], 'mail', $log + ['ok' => 0, 'error' => mb_substr($e->getMessage(), 0, 500)]);
-        throw $e;
-    }
+    $log = mail_kurumsal_gonder($to, $cc, $subject, $body, $in, $r['id']);
     talep_log_add($r['id'], 'mail', $log);
     talep_touch($r['id']);
     audit('talep', null, 'eposta', 'Talebe e-posta: ' . $r['name'] . ' → ' . implode(', ', $to), null, null, db_main());
@@ -270,6 +260,63 @@ function mail_fiyat_tablosu($t): ?array {
     $h .= '</table>';
     $txt = ($baslik !== '' ? $baslik . "\n" : '') . implode("\n", array_map(fn($r) => implode(' | ', array_filter(array_intersect_key($r, $cols), fn($v) => $v !== '')), $rows));
     return [$h, $txt];
+}
+
+/** Şablonlu kurumsal maili hazırlar ve gönderir; hata olursa kaydını yazıp hatayı geçirir. Döner: kayıt alanları. */
+function mail_kurumsal_gonder(array $to, array $cc, string $subject, string $body, array $in, string $logId): array {
+    $files = talep_reply_files($in['files'] ?? []);
+    $ekNot = $files ? "\n\n[Ekler: " . implode(', ', array_column($files, 'name')) . ']' : '';
+    $tablo = mail_fiyat_tablosu($in['tablo'] ?? null);
+    [$html, $text, $mailFiles] = mail_kurumsal($body, $files, $tablo);
+    $log = ['to' => implode(', ', $to), 'cc' => implode(', ', $cc), 'subject' => $subject, 'body' => mb_substr($body . ($tablo ? "\n\n" . $tablo[1] : '') . $ekNot, 0, 20000)];
+    try {
+        mail_send($to, $cc, $subject, $html, $text, null, $mailFiles);
+    } catch (ApiError $e) {
+        talep_log_add($logId, 'mail', $log + ['ok' => 0, 'error' => mb_substr($e->getMessage(), 0, 500)]);
+        throw $e;
+    }
+    return $log;
+}
+
+/* ---- Talebe bağlı olmayan yeni mail (Talepler → Yeni mail). Kayıtları talep_log'da request_id = 'yeni' ile durur. ---- */
+
+function mail_yeni_alanlar(array $in): array {
+    $to = mail_addr_list((string)($in['to'] ?? ''), 'Alıcı');
+    if (!$to) throw new ApiError('Alıcı e-posta adresini yazın.');
+    $cc = mail_addr_list((string)($in['cc'] ?? ''), 'Kopya (CC)');
+    $subject = clean_str($in['subject'] ?? '', 200);
+    if (!$subject) throw new ApiError('Konuyu yazın.');
+    $body = trim((string)($in['body'] ?? ''));
+    if ($body === '') throw new ApiError('Mesajı yazın.');
+    if (mb_strlen($body) > 20000) throw new ApiError('Mesaj çok uzun.');
+    return [$to, $cc, $subject, $body];
+}
+
+function mail_yeni(array $in): array {
+    need('talep');
+    if (!empty($_SESSION['egitim'])) throw new ApiError('Eğitim bölümündesiniz; mail gerçek panelden gönderilir.');
+    if (!mail_settings_public()['ready']) throw new ApiError('E-posta ayarı yapılmamış. Kullanıcılar sayfasındaki "E-posta gönderimi" bölümünü doldurun.');
+    [$to, $cc, $subject, $body] = mail_yeni_alanlar($in);
+    $log = mail_kurumsal_gonder($to, $cc, $subject, $body, $in, 'yeni');
+    talep_log_add('yeni', 'mail', $log);
+    audit('talep', null, 'eposta', 'Yeni mail: ' . $subject . ' → ' . implode(', ', $to), null, null, db_main());
+    return ['ok' => true];
+}
+
+function mail_yeni_liste(): array {
+    need('talep');
+    return ['rows' => q_all("SELECT id, to_addr, cc, subject, body, ok, error, user_name, at FROM talep_log WHERE request_id = 'yeni' ORDER BY id DESC LIMIT 30", [], db_main())];
+}
+
+/** Gönderilmeden önce mailin müşteride nasıl görüneceği: gömülü resimler data: adresine çevrilir. */
+function mail_onizle(array $in): array {
+    need('talep');
+    $body = trim((string)($in['body'] ?? ''));
+    if ($body === '') throw new ApiError('Mesajı yazın.');
+    $files = talep_reply_files($in['files'] ?? []);
+    [$html, , $mailFiles] = mail_kurumsal($body, $files, mail_fiyat_tablosu($in['tablo'] ?? null));
+    foreach ($mailFiles as $f) if (!empty($f['cid'])) $html = str_replace('cid:' . $f['cid'], 'data:' . $f['type'] . ';base64,' . base64_encode($f['data']), $html);
+    return ['html' => $html];
 }
 
 /** Talepten açılan grubu talebe bağlar. */

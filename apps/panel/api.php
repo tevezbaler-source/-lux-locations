@@ -340,6 +340,8 @@ try {
                 out(talep_list((string)($_GET['durum'] ?? ''), (string)($_GET['q'] ?? '')));
             case 'talep':
                 out(talep_get((string)($_GET['id'] ?? '')));
+            case 'mail_yeni_liste':
+                out(mail_yeni_liste());
             case 'mail_settings':
                 need('users');
                 out(mail_settings_public());
@@ -576,6 +578,10 @@ try {
             out(talep_update($in));
         case 'talep_reply':
             out(talep_reply($in));
+        case 'mail_yeni':
+            out(mail_yeni($in));
+        case 'mail_onizle':
+            out(mail_onizle($in));
         case 'talep_link':
             out(talep_link($in));
         case 'talep_notify_save':
