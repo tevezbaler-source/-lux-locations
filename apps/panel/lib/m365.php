@@ -74,7 +74,7 @@ function m365_token(array $cfg, ?string $cacheFile = null, bool $fresh = false):
  * Graph ile gönderir. $from: gönderen posta kutusu (ör. reservation@...). $html boşsa $text düz metin olarak gider.
  * Hata olursa RuntimeException.
  */
-function m365_send(array $cfg, string $from, array $to, array $cc, string $subject, string $html, string $text, ?string $replyTo = null, ?string $cacheFile = null): void {
+function m365_send(array $cfg, string $from, array $to, array $cc, string $subject, string $html, string $text, ?string $replyTo = null, ?string $cacheFile = null, array $files = []): void {
     if (!$to) throw new RuntimeException('Alıcı adresi yok.');
     $addr = fn(array $l) => array_map(fn($a) => ['emailAddress' => ['address' => $a]], array_values($l));
     $msg = ['subject' => $subject,
@@ -82,6 +82,9 @@ function m365_send(array $cfg, string $from, array $to, array $cc, string $subje
         'toRecipients' => $addr($to)];
     if ($cc) $msg['ccRecipients'] = $addr($cc);
     if ($replyTo && strcasecmp($replyTo, $from) !== 0) $msg['replyTo'] = $addr([$replyTo]);
+    // Ekler: 'cid' taşıyanlar gövdenin içinde görünür (logo, fiyat tablosu)
+    if ($files) $msg['attachments'] = array_map(fn($f) => ['@odata.type' => '#microsoft.graph.fileAttachment', 'name' => $f['name'], 'contentType' => $f['type'],
+        'contentBytes' => base64_encode($f['data'])] + (!empty($f['cid']) ? ['isInline' => true, 'contentId' => $f['cid']] : []), array_values($files));
     $json = json_encode(['message' => $msg, 'saveToSentItems' => true], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
     $url = 'https://graph.microsoft.com/v1.0/users/' . rawurlencode($from) . '/sendMail';
     for ($try = 0; $try < 2; $try++) {

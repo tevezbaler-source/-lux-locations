@@ -122,14 +122,12 @@ function talep_reply(array $in): array {
     $body = trim((string)($in['body'] ?? ''));
     if ($body === '') throw new ApiError('Mesajı yazın.');
     if (mb_strlen($body) > 20000) throw new ApiError('Mesaj çok uzun.');
-    $s = mail_settings();
-    $html = '<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#1d2730">' . nl2br(htmlspecialchars($body, ENT_QUOTES, 'UTF-8'))
-        . '<br><br><span style="color:#3a5f78;font-weight:bold">' . htmlspecialchars($s['from_name'], ENT_QUOTES, 'UTF-8') . '</span><br>'
-        . '<a href="https://luxlocationstours.com" style="color:#3a5f78">luxlocationstours.com</a></div>';
-    $text = $body . "\n\n" . $s['from_name'] . "\nhttps://luxlocationstours.com";
-    $log = ['to' => implode(', ', $to), 'cc' => implode(', ', $cc), 'subject' => $subject, 'body' => mb_substr($body, 0, 20000)];
+    $files = talep_reply_files($in['files'] ?? []);
+    $ekNot = $files ? "\n\n[Ekler: " . implode(', ', array_column($files, 'name')) . ']' : '';
+    [$html, $text, $mailFiles] = mail_kurumsal($body, $files);
+    $log = ['to' => implode(', ', $to), 'cc' => implode(', ', $cc), 'subject' => $subject, 'body' => mb_substr($body . $ekNot, 0, 20000)];
     try {
-        mail_send($to, $cc, $subject, $html, $text);
+        mail_send($to, $cc, $subject, $html, $text, null, $mailFiles);
     } catch (ApiError $e) {
         talep_log_add($r['id'], 'mail', $log + ['ok' => 0, 'error' => mb_substr($e->getMessage(), 0, 500)]);
         throw $e;
@@ -138,6 +136,74 @@ function talep_reply(array $in): array {
     talep_touch($r['id']);
     audit('talep', null, 'eposta', 'Talebe e-posta: ' . $r['name'] . ' → ' . implode(', ', $to), null, null, db_main());
     return ['ok' => true];
+}
+
+function talep_sniff(string $d): string {
+    foreach (["\x89PNG" => 'image/png', "\xFF\xD8\xFF" => 'image/jpeg', 'GIF8' => 'image/gif', '%PDF' => 'application/pdf'] as $m => $t) if (str_starts_with($d, $m)) return $t;
+    return substr($d, 0, 4) === 'RIFF' && substr($d, 8, 4) === 'WEBP' ? 'image/webp' : '';
+}
+
+/** Cevaba eklenen dosyalar (fiyat tablosu görseli, PDF): tarayıcıdan base64 gelir. Toplam 3 MB (Microsoft 365 sınırı ~4 MB). */
+function talep_reply_files($list): array {
+    if (!is_array($list) || !$list) return [];
+    if (count($list) > 5) throw new ApiError('En fazla 5 dosya eklenebilir.');
+    $ok = ['image/png' => 'png', 'image/jpeg' => 'jpg', 'image/gif' => 'gif', 'image/webp' => 'webp', 'application/pdf' => 'pdf'];
+    $out = []; $total = 0;
+    foreach (array_values($list) as $i => $f) {
+        $data = base64_decode((string)($f['data'] ?? ''), true);
+        if ($data === false || $data === '') throw new ApiError('Eklenen dosya okunamadı.');
+        $type = class_exists('finfo') ? (new finfo(FILEINFO_MIME_TYPE))->buffer($data) : talep_sniff($data);
+        if (!isset($ok[$type])) throw new ApiError('Yalnız resim (PNG, JPG) ve PDF eklenebilir.');
+        $total += strlen($data);
+        if ($total > 3 * 1024 * 1024) throw new ApiError('Ekler toplamı 3 MB\'ı geçemez. Görseli küçültüp tekrar deneyin.');
+        $name = preg_replace('/[^\p{L}\p{N} ._()-]+/u', '', (string)($f['name'] ?? '')) ?: 'ek-' . ($i + 1);
+        if (!preg_match('/\.[a-z0-9]{2,4}$/i', $name)) $name .= '.' . $ok[$type];
+        $out[] = ['name' => mb_substr($name, 0, 100), 'type' => $type, 'data' => $data, 'cid' => $type === 'application/pdf' ? null : 'ek' . ($i + 1) . '@lux'];
+    }
+    return $out;
+}
+
+/**
+ * Kurumsal mail: üstte logolu bant, mesaj, resim ekleri mesajın içinde ([GÖRSEL] satırının yerinde, yoksa sonunda),
+ * altta iletişim bilgileri. Logo da mailin içine gömülür; Outlook dışarıdan resim indirmeyi engellese de görünür.
+ * Döner: [html, düz metin, mail_send için dosyalar]
+ */
+function mail_kurumsal(string $body, array $files = []): array {
+    $s = mail_settings();
+    $e = fn(string $t) => htmlspecialchars($t, ENT_QUOTES, 'UTF-8');
+    $imgs = array_values(array_filter($files, fn($f) => !empty($f['cid'])));
+    $imgHtml = implode('', array_map(fn($f) => '<div style="margin:14px 0"><img src="cid:' . $e($f['cid']) . '" alt="' . $e($f['name']) . '" style="display:block;max-width:100%;height:auto;border:1px solid #d9e2e8"></div>', $imgs));
+    // Paragraflar: boş satırla ayrılır, satır sonları korunur
+    $para = function (string $t) use ($e): string {
+        $out = '';
+        foreach (preg_split('/\R{2,}/u', trim($t)) as $p) if (trim($p) !== '') $out .= '<p style="margin:0 0 14px">' . nl2br($e(trim($p))) . '</p>';
+        return $out;
+    };
+    $parts = preg_split('/^[ \t]*\[G[ÖO]RSEL\][ \t]*$/miu', $body, 2);
+    $msg = count($parts) === 2 ? $para($parts[0]) . $imgHtml . $para($parts[1]) : $para($body) . $imgHtml;
+    $text = trim(preg_replace('/^[ \t]*\[G[ÖO]RSEL\][ \t]*\R?/miu', '', $body));
+    $logoFile = dirname(__DIR__) . '/assets/logo.jpg';
+    $logo = is_file($logoFile) ? ['name' => 'lux-locations-logo.jpg', 'type' => 'image/jpeg', 'data' => file_get_contents($logoFile), 'cid' => 'logo@lux'] : null;
+    $blue = '#3a5f79';
+    $mail = $e($s['user'] ?: 'reservation@luxlocationstours.com');
+    $html = '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"></head>'
+        . '<body style="margin:0;padding:0;background:#eef2f5">'
+        . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#eef2f5"><tr><td align="center" style="padding:24px 12px">'
+        . '<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background:#ffffff;border-collapse:collapse">'
+        . '<tr><td align="center" style="background:' . $blue . ';padding:18px 24px">'
+        . ($logo ? '<img src="cid:logo@lux" width="130" alt="Lux Locations &amp; Tours" style="display:block;width:130px;height:auto;border:0">' : '<span style="font:bold 22px Georgia,serif;color:#ffffff;letter-spacing:2px">LUX LOCATIONS &amp; TOURS</span>')
+        . '</td></tr>'
+        . '<tr><td style="height:4px;background:#c8a46a;font-size:0;line-height:0">&nbsp;</td></tr>'
+        . '<tr><td style="padding:28px 32px 14px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.6;color:#1d2730">' . $msg . '</td></tr>'
+        . '<tr><td style="padding:0 32px 26px"><table role="presentation" cellpadding="0" cellspacing="0" style="border-top:1px solid #d9e2e8;width:100%"><tr><td style="padding-top:14px;font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:1.6;color:#4a5a66">'
+        . '<b style="color:' . $blue . ';font-size:14px">Lux Locations Tours</b><br>İstanbul, Türkiye<br>'
+        . '<a href="tel:+902125232310" style="color:#4a5a66;text-decoration:none">+90 212 523 23 10</a> · WhatsApp <a href="https://wa.me/905319000340" style="color:#4a5a66;text-decoration:none">+90 531 900 03 40</a><br>'
+        . '<a href="mailto:' . $mail . '" style="color:' . $blue . '">' . $mail . '</a> · <a href="https://luxlocationstours.com" style="color:' . $blue . '">luxlocationstours.com</a>'
+        . '</td></tr></table></td></tr>'
+        . '<tr><td align="center" style="background:' . $blue . ';padding:10px 24px;font-family:Arial,Helvetica,sans-serif;font-size:11px;color:#c9d6df;letter-spacing:1px">HOTELS · TOURS · TRANSFERS · EVENTS</td></tr>'
+        . '</table></td></tr></table></body></html>';
+    $text .= "\n\n--\nLux Locations Tours\n+90 212 523 23 10 · WhatsApp +90 531 900 03 40\n" . ($s['user'] ?: 'reservation@luxlocationstours.com') . "\nhttps://luxlocationstours.com";
+    return [$html, $text, array_merge($logo ? [$logo] : [], $files)];
 }
 
 /** Talepten açılan grubu talebe bağlar. */

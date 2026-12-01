@@ -85,17 +85,41 @@ function mail_addr_list(string $s, string $label = 'Adres'): array {
     return array_values($out);
 }
 
+/**
+ * MIME gövdesi: metin + HTML; $files içindeki 'cid' taşıyanlar HTML'in içinde görünür (logo, fiyat tablosu),
+ * diğerleri ek olarak gelir. Dönen metin "Content-Type: ..." başlığıyla başlar.
+ * $files: [['name' => 'tablo.png', 'type' => 'image/png', 'data' => ham bayt, 'cid' => 'img1' | null], ...]
+ */
+function mail_mime(string $html, string $text, array $files = []): string {
+    $part = fn(string $type, string $data, string $extra = '') => "Content-Type: $type\r\n{$extra}Content-Transfer-Encoding: base64\r\n\r\n" . chunk_split(base64_encode($data));
+    $multi = function (string $kind, array $parts): string {
+        $b = 'lx' . bin2hex(random_bytes(8));
+        $o = "Content-Type: multipart/$kind; boundary=\"$b\"\r\n\r\n";
+        foreach ($parts as $p) $o .= "--$b\r\n$p\r\n";
+        return $o . "--$b--\r\n";
+    };
+    $fname = fn(array $f) => mail_hdr(str_replace(['"', "\r", "\n"], '', $f['name']));
+    $out = $multi('alternative', [$part('text/plain; charset=UTF-8', $text), $part('text/html; charset=UTF-8', $html)]);
+    $inline = array_filter($files, fn($f) => !empty($f['cid']));
+    $attach = array_filter($files, fn($f) => empty($f['cid']));
+    if ($inline) $out = $multi('related', array_merge([$out], array_map(fn($f) => $part($f['type'] . '; name="' . $fname($f) . '"', $f['data'],
+        'Content-ID: <' . $f['cid'] . ">\r\nContent-Disposition: inline; filename=\"" . $fname($f) . "\"\r\n"), $inline)));
+    if ($attach) $out = $multi('mixed', array_merge([$out], array_map(fn($f) => $part($f['type'] . '; name="' . $fname($f) . '"', $f['data'],
+        'Content-Disposition: attachment; filename="' . $fname($f) . "\"\r\n"), $attach)));
+    return $out;
+}
+
 function mail_hdr(string $s): string { return preg_match('/[^\x20-\x7e]/', $s) ? '=?UTF-8?B?' . base64_encode($s) . '?=' : $s; }
 
 /**
  * SMTP ile gönderir. Hata olursa sunucunun cevabıyla ApiError atar.
  * $to, $cc: adres listeleri. $html ve $text gövdeleri.
  */
-function mail_send(array $to, array $cc, string $subject, string $html, string $text, ?string $replyTo = null): void {
+function mail_send(array $to, array $cc, string $subject, string $html, string $text, ?string $replyTo = null, array $files = []): void {
     $s = mail_settings();
     if ($s['method'] === 'graph') {
         if (!mail_graph_ready($s)) throw new ApiError('E-posta ayarı eksik. Kullanıcılar sayfasındaki "E-posta gönderimi" bölümünde Microsoft 365 bilgilerini girin.');
-        try { m365_send($s, $s['user'], $to, $cc, $subject, $html, $text, $replyTo, mail_token_file()); }
+        try { m365_send($s, $s['user'], $to, $cc, $subject, $html, $text, $replyTo, mail_token_file(), $files); }
         catch (RuntimeException $e) { throw new ApiError($e->getMessage()); }
         return;
     }
@@ -151,11 +175,7 @@ function mail_send(array $to, array $cc, string $subject, string $html, string $
     $head[] = 'Subject: ' . mail_hdr($subject);
     $head[] = 'Message-ID: <' . bin2hex(random_bytes(12)) . '@' . (explode('@', $from)[1] ?? 'localhost') . '>';
     $head[] = 'MIME-Version: 1.0';
-    $head[] = "Content-Type: multipart/alternative; boundary=\"$b\"";
-    $body = implode("\r\n", $head) . "\r\n\r\n"
-        . "--$b\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" . chunk_split(base64_encode($text)) . "\r\n"
-        . "--$b\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" . chunk_split(base64_encode($html)) . "\r\n"
-        . "--$b--\r\n";
+    $body = implode("\r\n", $head) . "\r\n" . mail_mime($html, $text, $files);
     $body = preg_replace('/^\./m', '..', $body); // nokta ile başlayan satırlar
     $cmd($body . "\r\n.", [250], 'gönderim');
     @fwrite($fp, "QUIT\r\n");

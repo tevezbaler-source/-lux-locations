@@ -62,6 +62,20 @@
     return data;
   }
 
+  // Talep cevaplarında kullanılan hazır mail şablonları (Talepler → E-postayla cevap ver)
+  const IMZA_TR = '\n\nSaygılarımızla,\nLux Locations Tours';
+  const IMZA_EN = '\n\nKind regards,\nLux Locations Tours';
+  const MAIL_SABLON = [
+    { ad: 'Talep alındı · TR', konu: 'Talebiniz bize ulaştı – Lux Locations Tours',
+      metin: 'Merhabalar,\n\nÖncelikle Lux Locations Tours ailesi olarak güzel bir gün geçirmenizi dileriz. Bizleri tercih ettiğiniz için teşekkür ederiz.\n\nTalebiniz tarafımıza ulaşmış olup en kısa sürede sizlere geri dönüş sağlanacaktır.' + IMZA_TR },
+    { ad: 'Talep alındı · EN', konu: 'We have received your request – Lux Locations Tours',
+      metin: 'Dear Sir/Madam,\n\nOn behalf of the Lux Locations Tours family, we wish you a wonderful day and thank you for choosing us.\n\nYour request has been received, and we will get back to you as soon as possible.' + IMZA_EN },
+    { ad: 'Fiyat teklifi · TR', konu: 'Fiyat teklifiniz – [tarih aralığı]',
+      metin: 'Merhabalar,\n\nLux Locations Tours ailesi olarak güzel bir gün geçirmenizi dileriz.\n\nTalebiniz doğrultusunda [tarih aralığı] tarihleri için hazırladığımız otel teklifimizi aşağıda bilgilerinize sunarız. Tabloda şehir, giriş-çıkış tarihleri, otel, pansiyon tipi ve tek (SNGL), çift (DBL) ve üç kişilik (TRPL) oda fiyatları yer almaktadır.\n\n[GÖRSEL]\n\nBB: Oda + kahvaltı · HB: Oda + kahvaltı + akşam yemeği\n\nTeklifimiz [geçerlilik tarihi] tarihine kadar geçerlidir ve otellerin müsaitliğine bağlıdır. Onaylamanız hâlinde rezervasyonunuzu hemen oluşturabiliriz. Her türlü sorunuz için bize ulaşabilirsiniz.' + IMZA_TR },
+    { ad: 'Fiyat teklifi · EN', konu: 'Your quotation – [date range]',
+      metin: 'Dear Sir/Madam,\n\nOn behalf of the Lux Locations Tours family, we wish you a wonderful day.\n\nPlease find below our hotel offer for [date range], prepared according to your request. The table shows the city, check-in and check-out dates, hotel, board type and the rates for single (SNGL), double (DBL) and triple (TRPL) rooms.\n\n[GÖRSEL]\n\nBB: Bed & Breakfast · HB: Half Board (breakfast + dinner)\n\nThis offer is valid until [validity date] and is subject to hotel availability. Once you confirm, we can make your booking right away. Please do not hesitate to contact us with any questions.' + IMZA_EN },
+  ];
+
   function modal(title, bodyHtml, { ok = 'Tamam', cancel = 'Vazgeç', danger = false, onOpen } = {}) {
     return new Promise((resolve) => {
       const bg = document.createElement('div');
@@ -2104,8 +2118,11 @@
             <div class="grid-form">
               <label class="f">Kime<input name="to" value="${esc(r.email || '')}" placeholder="musteri@ornek.com" required></label>
               <label class="f">Kopya (CC)<input name="cc" placeholder="İsteğe bağlı, virgülle"></label>
+              <div class="f wide"><span>Hazır şablon</span><div class="row" style="gap:6px;flex-wrap:wrap">${MAIL_SABLON.map((t, i) => `<button type="button" class="btn" data-sablon="${i}">${esc(t.ad)}</button>`).join('')}</div></div>
               <label class="f wide">Konu<input name="subject" value="${esc('Lux Locations · ' + cat)}"></label>
-              <label class="f wide">Mesaj<textarea name="body" rows="7" required>${esc(`Sayın ${r.name},\n\nTalebiniz için teşekkür ederiz.\n\n`)}</textarea></label>
+              <label class="f wide">Mesaj<textarea name="body" rows="10" required>${esc(`Sayın ${r.name},\n\nTalebiniz için teşekkür ederiz.\n\n`)}</textarea></label>
+              <label class="f wide">Ek (fiyat tablosu görseli, PDF)<input type="file" name="ekler" accept="image/png,image/jpeg,image/gif,image/webp,application/pdf" multiple>
+                <span class="small muted">Görseller mailin içinde görünür: mesajda <b>[GÖRSEL]</b> yazan satırın yerine, yoksa mesajın sonuna gelir. PDF ek olarak gider. En fazla 5 dosya, toplam 3 MB.</span></label>
             </div>
             <div class="row" style="margin-top:8px"><span class="small muted">reservation@ adresinden gider; gönderilen mail burada kayıtlı kalır.</span><span class="spacer"></span><button type="button" data-cancel>Vazgeç</button><button class="primary">Gönder</button></div>
           </form>`}
@@ -2154,12 +2171,26 @@
     qsa('form.rf', main).forEach((f) => {
       f.oninput = () => { S.dirty = true; };
       qs('[data-cancel]', f).onclick = () => { f.hidden = true; qs(`[data-reply="${f.dataset.id}"]`, main).hidden = false; };
+      qsa('[data-sablon]', f).forEach((sb) => sb.onclick = async () => {
+        const t = MAIL_SABLON[+sb.dataset.sablon];
+        if (f.body.value.trim().length > 60 && !(await confirmBox('Şablon gelsin mi?', 'Yazdığınız mesajın yerine seçtiğiniz şablon gelecek.', 'Şablonu koy'))) return;
+        f.subject.value = t.konu; f.body.value = t.metin; S.dirty = true;
+        const k = f.body.value.indexOf('['); f.body.focus(); if (k >= 0) f.body.setSelectionRange(k, f.body.value.indexOf(']', k) + 1);
+      });
       f.onsubmit = async (e) => {
         e.preventDefault();
         const b = Object.fromEntries(new FormData(f));
-        if (!(await confirmBox('E-posta gönderilsin mi?', `<b>${esc(b.to)}</b>${b.cc ? ' (CC ' + esc(b.cc) + ')' : ''} adresine "${esc(b.subject)}" konulu mail reservation@ adresinden gidecek.`, 'Gönder'))) return;
+        delete b.ekler;
+        const dosyalar = [...f.ekler.files];
+        if (dosyalar.length > 5) return toast('En fazla 5 dosya eklenebilir.', 'err');
+        if (dosyalar.reduce((t, x) => t + x.size, 0) > 3 * 1024 * 1024) return toast('Ekler toplamı 3 MB\'ı geçemez.', 'err');
+        const acik = (b.subject + '\n' + b.body).match(/\[(?!GÖRSEL\])[^\]\n]{1,40}\]/);
+        if (acik && !(await confirmBox('Doldurulmamış yer var', `Mesajda <b>${esc(acik[0])}</b> duruyor. Yine de gönderilsin mi?`, 'Yine de gönder'))) return;
+        if (!(await confirmBox('E-posta gönderilsin mi?', `<b>${esc(b.to)}</b>${b.cc ? ' (CC ' + esc(b.cc) + ')' : ''} adresine "${esc(b.subject)}" konulu mail reservation@ adresinden logolu kurumsal görünümle gidecek.${dosyalar.length ? '<br>Ekler: ' + dosyalar.map((x) => esc(x.name)).join(', ') : ''}`, 'Gönder'))) return;
         const sb = qs('button.primary', f); sb.disabled = true; sb.textContent = 'Gönderiliyor…';
-        try { await api('talep_reply', {}, { id: f.dataset.id, ...b }); S.dirty = false; toast('E-posta gönderildi.', 'ok'); route(); }
+        try {
+          b.files = await Promise.all(dosyalar.map((x) => new Promise((ok, no) => { const rd = new FileReader(); rd.onload = () => ok({ name: x.name, data: String(rd.result).split(',')[1] }); rd.onerror = no; rd.readAsDataURL(x); })));
+          await api('talep_reply', {}, { id: f.dataset.id, ...b }); S.dirty = false; toast('E-posta gönderildi.', 'ok'); route(); }
         catch (er) { toast(er.message, 'err'); sb.disabled = false; sb.textContent = 'Gönder'; }
       };
     });
