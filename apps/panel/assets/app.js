@@ -226,7 +226,7 @@
 
   const NAV = [
     ['', 'Rezervasyonlar', null], ['kontenjan', 'Kontenjan', null], ['operasyon', 'Operasyon', 'booking|bus|boat'], ['otobus', 'Otobüs firmaları', 'bus|booking|cari'], ['tekneler', 'Tekneler', 'boat|booking|cari'], ['talepler', 'Talepler', 'talep'], ['acenteler', 'Acenteler', null], ['kurlar', 'Kurlar', null], ['raporlar', 'Raporlar', 'report|booking'], ['odemeler', 'Otel ödemeleri', 'cari'], ['faturalar', 'Faturalar', 'cari'], ['notlar', 'Notlar', null],
-    ['baglantilar', 'Otel bağlantıları', 'baglanti|hotel'], ['otel-yonetimi', 'Otel listesi', 'hotel'], ['kullanicilar', 'Kullanıcılar', 'users'], ['kayit', 'İşlem kaydı', 'audit'], ['egitim', 'Eğitim', null],
+    ['baglantilar', 'Otel bağlantıları', 'baglanti'], ['otel-yonetimi', 'Otel listesi', 'hotel'], ['kullanicilar', 'Kullanıcılar', 'users'], ['kayit', 'İşlem kaydı', 'audit'], ['egitim', 'Eğitim', null],
   ];
 
   // Açık/koyu tema: seçim bu tarayıcıda hatırlanır
@@ -734,7 +734,7 @@
     const hz = await api('canli_hazirlik');
     const sub = `<div class="quick" style="margin:0 0 12px"><a class="btn ${p.sekme !== 'site' ? 'primary' : ''}" href="#/canli">🔎 Arama</a>
       <a class="btn ${p.sekme === 'site' ? 'primary' : ''}" href="#/canli?sekme=site">🌐 Siteden gelenler${hz.site_yeni ? ` <span class="flag err">${hz.site_yeni} yeni</span>` : ''}</a>
-      ${can('baglanti') || can('hotel') ? '<a class="btn" href="#/baglantilar">⚙ Otel bağlantıları</a>' : ''}</div>`;
+      ${can('baglanti') ? '<a class="btn" href="#/baglantilar">⚙ Otel bağlantıları</a>' : ''}</div>`;
     if (p.sekme === 'site') return viewSiteBookings(main, p, hz, sub);
 
     if (p.otel) LIVE.sel = [+p.otel];
@@ -815,7 +815,7 @@
     box.innerHTML = `<div class="row" style="margin:6px 0 10px"><b>${trDate(q.check_in)} – ${trDate(q.check_out)} · ${q.nights} gece</b><span class="small muted">${q.rooms.map(roomLabel).join(' · ')}</span><span class="spacer"></span>
         <span class="small muted">${withOffers} / ${res.hotels.length} otelde uygun oda · fiyatlar ${pad(until.getHours())}:${pad(until.getMinutes())}'e kadar geçerli</span></div>
       ${res.errors.length ? `<div class="banner">${res.errors.map(esc).join('<br>')}</div>` : ''}
-      ${res.hotels.length ? '' : '<div class="empty">Aranacak otel yok. Otel sayfasında sözleşme fiyatı girin ya da Otel bağlantıları\'ndan bir kaynak bağlayın.</div>'}
+      ${res.hotels.length ? '' : '<div class="empty">Aranacak otel yok. Otel sayfasında sözleşme fiyatı girin' + (can('baglanti') ? ' ya da Otel bağlantıları\'ndan bir kaynak bağlayın' : '') + '.</div>'}
       ${res.hotels.map((h, hi) => `<div class="panel">
         <div class="row"><h3 style="margin:0"><a href="#/otel/${h.hotel_id}">${esc(h.name)}</a></h3><span class="small" style="color:#c9a227">${starStr(h.stars)}</span><span class="small muted">${esc(h.region || '')}</span><span class="spacer"></span>
           <span class="flags">${[...new Set(h.sources)].map((s) => `<span class="flag info">${esc(s)}</span>`).join('')}</span></div>
@@ -1012,9 +1012,9 @@
   const PMS_LIST = ['Elektraweb', 'Sistem Otel', 'AmonRa', 'Opera (Oracle)', 'Protel', 'HotelRunner', 'Fidelio', 'Otelim', 'Kendi programı', 'Bilinmiyor'];
   const CM_LIST = ['HotelRunner', 'Elektraweb Kanal Yöneticisi', 'SiteMinder', 'Hotelinking', 'RateGain', 'Yok'];
   async function hotelLinkSection(el, hotelId) {
-    if (!el || !(can('hotel') || can('booking') || can('baglanti'))) return;
+    if (!el || !can('baglanti')) return;
     const d = await api('otel_baglanti', { id: hotelId });
-    const edit = can('hotel');
+    const edit = can('baglanti');
     const reload = () => hotelLinkSection(el, hotelId).catch((e) => toast(e.message, 'err'));
     const provOf = (k) => d.providers.find((x) => x.key === k) || { name: k, needs_code: false };
     el.innerHTML = `<div class="panel"><div class="row"><h2 style="margin:0">🔌 Online bağlantı</h2>
@@ -1097,7 +1097,7 @@
 
   /* Otel bağlantıları: kaynaklar, oteller, ayarlar, kayıt */
   async function viewLinks(main, p) {
-    if (!can('baglanti') && !can('hotel')) { main.innerHTML = '<div class="empty">Bu sayfa için yetkiniz yok.</div>'; return; }
+    if (!can('baglanti')) { main.innerHTML = '<div class="empty">Bu sayfa için yetkiniz yok.</div>'; return; }
     main.innerHTML = '<div class="muted">Yükleniyor…</div>';
     const d = await api('baglanti');
     const sek = p.sekme || 'kaynaklar';

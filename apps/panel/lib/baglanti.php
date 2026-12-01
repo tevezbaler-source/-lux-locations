@@ -337,7 +337,7 @@ function bg_otel_bilgi(int $hotelId): array {
 }
 
 function bg_otel_bilgi_kaydet(array $in): array {
-    need('hotel');
+    need('baglanti');
     $id = clean_int($in['hotel_id'] ?? null);
     $old = hotel_get((int)$id);
     $state = $in['conn_state'] ?? '';
@@ -350,7 +350,7 @@ function bg_otel_bilgi_kaydet(array $in): array {
 }
 
 function bg_link_kaydet(array $in): array {
-    need('hotel');
+    need('baglanti');
     $hotelId = (int)clean_int($in['hotel_id'] ?? null);
     $h = hotel_get($hotelId);
     $k = bg_kaynak((string)($in['provider'] ?? ''));
@@ -380,7 +380,7 @@ function bg_link_kaydet(array $in): array {
 }
 
 function bg_link_sil(int $id): array {
-    need('hotel');
+    need('baglanti');
     $l = q_one('SELECT * FROM hotel_links WHERE id = ?', [$id]);
     if (!$l) throw new ApiError('Bağlantı bulunamadı.', 404);
     $open = (int)q_val("SELECT COUNT(*) FROM ext_bookings WHERE link_id = ? AND state IN ('onayli','bekliyor','gonderiliyor')", [$id]);
@@ -394,7 +394,7 @@ function bg_link_sil(int $id): array {
 
 /** Oda adları: karşı taraftaki oda adına bizim adımız / gizle. rooms: [{ext_room, label, hidden}] */
 function bg_oda_adlari_kaydet(array $in): array {
-    need('hotel');
+    need('baglanti');
     $l = q_one('SELECT * FROM hotel_links WHERE id = ?', [(int)clean_int($in['link_id'] ?? null)]);
     if (!$l) throw new ApiError('Bağlantı bulunamadı.', 404);
     $rows = [];

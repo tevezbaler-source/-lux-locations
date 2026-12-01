@@ -243,10 +243,10 @@ try {
                 out(hotel_detail((int)($_GET['id'] ?? 0), $from, date_add_days($from, $days)) + ['from' => $from, 'days' => $days]);
             // Otel bağlantıları ve canlı müsaitlik
             case 'baglanti':
-                if (!can('baglanti') && !can('hotel')) throw new ApiError('Bu işlem için yetkiniz yok.', 403);
+                if (!can('baglanti')) throw new ApiError('Bu işlem için yetkiniz yok.', 403);
                 out(bg_durum_ozet());
             case 'otel_baglanti':
-                if (!can('hotel') && !can('booking')) throw new ApiError('Bu işlem için yetkiniz yok.', 403);
+                if (!can('baglanti')) throw new ApiError('Bu işlem için yetkiniz yok.', 403);
                 out(bg_otel_bilgi((int)($_GET['id'] ?? 0)));
             case 'grup_ext':
                 out(['rows' => bg_grup_ext((int)($_GET['id'] ?? 0))]);
