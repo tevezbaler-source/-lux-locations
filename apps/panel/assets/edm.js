@@ -45,9 +45,8 @@
   async function enhanceInvoices(main) {
     const h2 = qsa('h2', main).find((h) => /Muhasebe listesi/.test(h.textContent));
     if (!h2 || qs('#edmBar', main)) return;
-    const table = qsa('table', main).find((t) => qs('tr[data-id]', t));
-    if (!table) return;
-    const rows = qsa('tr[data-id]', table);
+    const table = qsa('table', main).find((t) => qs('tr[data-id]', t)) || null;
+    const rows = table ? qsa('tr[data-id]', table) : [];
     const ids = rows.map((r) => +r.dataset.id);
     const bar = document.createElement('div');
     bar.id = 'edmBar'; bar.className = 'panel'; bar.style.cssText = 'padding:10px 14px;margin:8px 0';
@@ -66,6 +65,9 @@
         <button id="edmRefresh">Durumları güncelle</button>
         <button id="edmSet">EDM ayarları</button></div>
       ${st.env_now === 'test' ? '<div class="small muted" style="margin-top:6px">Test ortamı: kesilen faturalar gerçek değildir, grupların fatura numarasına yazılmaz.</div>' : ''}`;
+    const reload = () => window.dispatchEvent(new HashChangeEvent('hashchange'));
+    qs('#edmSet', bar).onclick = () => settingsBox(st, reload);
+    if (!table) { qs('#edmRefresh', bar).disabled = true; return; } // listede grup yok: yalnız ayarlar
     // Sütun
     const th = document.createElement('th'); th.innerHTML = `<label title="Kesilmemişlerin hepsini seç"><input type="checkbox" id="edmAll"> e-Fatura</label>`;
     qs('thead tr', table).appendChild(th);
@@ -90,7 +92,6 @@
     const upd = () => { const n = sel().length; const b = qs('#edmBulk', bar); b.disabled = !n || !ready; b.textContent = n ? `Seçilen ${n} grubu EDM'ye gönder` : "Seçilenleri EDM'ye gönder"; };
     table.addEventListener('change', (e) => { if (e.target.classList.contains('edm-sel')) upd(); });
     qs('#edmAll', table).onchange = (e) => { qsa('.edm-sel', table).forEach((c) => c.checked = e.target.checked); upd(); };
-    const reload = () => window.dispatchEvent(new HashChangeEvent('hashchange'));
     qsa('[data-edm-prev]', table).forEach((b) => b.onclick = () => preview(+b.dataset.edmPrev, ready, reload));
     qsa('[data-edm-mail]', table).forEach((b) => b.onclick = () => mailBox(+b.dataset.edmMail, Object.values(sent).find((x) => x.id === +b.dataset.edmMail), reload));
     qs('#edmBulk', bar).onclick = () => bulk(sel(), reload);
@@ -99,7 +100,6 @@
       try { const r = await api('edm_durum', {}, { ids }); toast(r.changed ? `${r.changed} faturanın durumu değişti.` : 'Durumlar güncel.', 'ok'); reload(); }
       catch (e) { toast(e.message, 'err'); ev.target.disabled = false; }
     };
-    qs('#edmSet', bar).onclick = () => settingsBox(st, reload);
   }
 
   async function preview(id, ready, done) {
