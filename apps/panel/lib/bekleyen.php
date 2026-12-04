@@ -18,7 +18,7 @@ function voucher_isaretle(array $in): array {
 }
 
 /** Bölüm => gereken yetki (biri yeterli). Her bölüm kendi sayfasında görünür; menü rozetleri de buradan sayılır. */
-const BEK_PERMS = ['konfirme' => 'booking', 'otel_konf' => 'booking', 'rooming' => 'booking', 'voucher' => 'booking',
+const BEK_PERMS = ['konfirme' => 'booking', 'otel_konf' => 'booking', 'rooming' => 'booking', 'voucher' => 'booking', 'online' => 'booking|talep', 'baglanti' => 'booking',
     'otobus' => 'bus', 'tekne' => 'boat', 'talep' => 'talep', 'tahsilat' => 'cari', 'otel_odeme' => 'cari', 'edm' => 'cari'];
 
 function bek_can(string $k): bool {
@@ -164,6 +164,11 @@ function bekleyenler(int $gun = 14, array $only = []): array {
             return $r;
         });
     }
+    // Siteden gelen, ekip onayı bekleyen online rezervasyonlar
+    $run('online', fn() => function_exists('bg_site_liste') ? q_all("SELECT s.id, s.code, s.name, s.check_in, s.check_out, s.rooms, s.room_name, s.room_type, s.board, s.total, s.currency, s.created_at, h.name AS hotel
+        FROM site_bookings s LEFT JOIN hotels h ON h.id = s.hotel_id WHERE s.status = 'yeni' ORDER BY s.id") : []);
+    // Otelin sistemine gönderilemeyen / onay bekleyen / iptali gitmeyen
+    $run('baglanti', fn() => function_exists('bg_bekleyenler') ? bg_bekleyenler() : []);
     $counts = [];
     foreach ($S as $k => $v) $counts[$k] = is_array($v) ? count($v) : null;
     return ['sections' => $S, 'counts' => $counts, 'errors' => $err, 'gun' => $gun, 'today' => $today, 'until' => $until, 'keys' => $want];

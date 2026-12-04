@@ -22,6 +22,8 @@ require __DIR__ . '/lib/otobus.php';
 require __DIR__ . '/lib/tekne.php';
 require __DIR__ . '/lib/fatura.php';
 require __DIR__ . '/lib/bekleyen.php';
+require __DIR__ . '/lib/baglanti.php';
+require __DIR__ . '/lib/baglanti_site.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -239,6 +241,26 @@ try {
                 $from = clean_date($_GET['from'] ?? '') ?: date('Y-m-d');
                 $days = max(7, min(92, (int)($_GET['days'] ?? 31)));
                 out(hotel_detail((int)($_GET['id'] ?? 0), $from, date_add_days($from, $days)) + ['from' => $from, 'days' => $days]);
+            // Otel bağlantıları ve canlı müsaitlik
+            case 'baglanti':
+                if (!can('baglanti')) throw new ApiError('Bu işlem için yetkiniz yok.', 403);
+                out(bg_durum_ozet());
+            case 'otel_baglanti':
+                if (!can('baglanti')) throw new ApiError('Bu işlem için yetkiniz yok.', 403);
+                out(bg_otel_bilgi((int)($_GET['id'] ?? 0)));
+            case 'grup_ext':
+                out(['rows' => bg_grup_ext((int)($_GET['id'] ?? 0))]);
+            case 'canli_hazirlik':
+                need('booking');
+                out(['ayar' => array_intersect_key(bg_ayar(), array_flip(['panel_markup_pct', 'site_on'])), 'boards' => BG_BOARDS, 'egitim' => bg_egitim(),
+                    'kaynaklar' => array_map(fn($k) => ['key' => $k['key'], 'name' => $k['name'], 'on' => $k['on'] && $k['ready'], 'links' => $k['links']], bg_kaynak_listesi()),
+                    'oteller' => q_all("SELECT h.id, h.name, h.stars, h.region, (SELECT COUNT(*) FROM hotel_links l WHERE l.hotel_id = h.id AND l.active = 1) AS links,
+                        (SELECT COUNT(*) FROM hotel_rates r WHERE r.hotel_id = h.id AND r.date_to >= ?) AS rates FROM hotels h WHERE h.active = 1 ORDER BY h.name", [date('Y-m-d')]),
+                    'agencies' => q_all('SELECT id, name, markup_pct FROM agencies WHERE active = 1 ORDER BY name'), 'site_yeni' => (int)q_val("SELECT COUNT(*) FROM site_bookings WHERE status = 'yeni'")]);
+            case 'site_rez':
+                out(bg_site_liste((string)($_GET['durum'] ?? '')));
+            case 'site_teklif':
+                out(bg_site_teklif((int)($_GET['id'] ?? 0)));
             case 'hotel_names':
                 out(['hotels' => hotel_name_suggestions()]);
             case 'hotels':
@@ -386,6 +408,45 @@ try {
             out(calc_booking($b) + ['next_code' => next_code()]);
         case 'booking_save':
             out(booking_save($in));
+        // Otel bağlantıları
+        case 'baglanti_ayar':
+            out(bg_ayar_kaydet($in));
+        case 'baglanti_anahtar':
+            out(bg_anahtar_kaydet($in));
+        case 'baglanti_test':
+            session_write_close();
+            out(bg_test((string)($in['provider'] ?? '')));
+        case 'otel_baglanti_kaydet':
+            out(bg_otel_bilgi_kaydet($in));
+        case 'link_kaydet':
+            out(bg_link_kaydet($in));
+        case 'link_sil':
+            out(bg_link_sil((int)($in['id'] ?? 0)));
+        case 'oda_adlari':
+            out(bg_oda_adlari_kaydet($in));
+        case 'canli_ara':
+            need('booking');
+            session_write_close(); // dış kaynaklar birkaç saniye sürebilir
+            $ids = array_map('intval', (array)($in['hotel_ids'] ?? []));
+            if (count($ids) > 60) throw new ApiError('Tek aramada en fazla 60 otel seçin.');
+            out(bg_ara($in, $ids));
+        case 'canli_rezerve':
+            $siteId = clean_int($in['site_id'] ?? null);
+            if ($siteId) {
+                $sb = q_one('SELECT id, code, status FROM site_bookings WHERE id = ?', [$siteId]);
+                if (!$sb || $sb['status'] !== 'yeni') throw new ApiError('Bu online rezervasyon zaten işlenmiş.');
+            }
+            $r = bg_rezerve($in, $siteId ? ['site_booking_id' => $siteId, 'site_code' => $sb['code']] : []);
+            if ($siteId) bg_site_baglandi($siteId, (int)$r['booking']['id']);
+            out($r);
+        case 'ext_tekrar':
+            out(bg_tekrar_gonder((int)($in['id'] ?? 0)));
+        case 'ext_durum':
+            out(bg_durum_sor((int)($in['id'] ?? 0)));
+        case 'ext_iptal':
+            out(bg_iptal((int)($in['id'] ?? 0)));
+        case 'site_rez_guncelle':
+            out(bg_site_guncelle($in));
         case 'booking_cancel':
             out(booking_cancel((int)($in['id'] ?? 0), (string)($in['reason'] ?? ''), clean_int($in['version'] ?? null)));
         case 'booking_transfer':

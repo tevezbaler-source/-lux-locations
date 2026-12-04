@@ -5,7 +5,8 @@ if (!defined('LX_PANEL')) { http_response_code(403); exit; }
 function lx_config(): array {
     static $cfg = null;
     if ($cfg === null) {
-        $file = dirname(__DIR__) . '/config.php';
+        // Otomatik testler kendi geçici ayar dosyasını verir (tests/run.php)
+        $file = getenv('LX_PANEL_CONFIG') ?: dirname(__DIR__) . '/config.php';
         if (!is_file($file)) $file = dirname(__DIR__) . '/config.sample.php';
         $cfg = require $file;
     }
@@ -141,6 +142,20 @@ function lx_migrate(PDO $pdo, bool $withUsers): void {
     // Panel ayarları (fatura şirket bilgileri, numara öneki)
     $tables['settings'] = "k VARCHAR(60) NOT NULL PRIMARY KEY, v $txt NULL, updated_by INT NULL, updated_at VARCHAR(19) NULL";
     $tables['mail_log'] = "id $pk, booking_id INT NOT NULL, kind VARCHAR(20) NOT NULL, state VARCHAR(20) NULL, to_addr VARCHAR(500) NOT NULL, cc VARCHAR(500) NULL, subject VARCHAR(255) NULL, ok INT NOT NULL DEFAULT 0, error VARCHAR(500) NULL, user_id INT NULL, user_name VARCHAR(120) NULL, at VARCHAR(19) NOT NULL";
+    // Otel bağlantıları (canlı müsaitlik): otel ↔ kaynak (sözleşme, RateHawk, HotelRunner, Elektraweb…) ve karşı taraftaki otel kodu
+    $tables['hotel_links'] = "id $pk, hotel_id INT NOT NULL, provider VARCHAR(20) NOT NULL, ext_code VARCHAR(120) NULL, active INT NOT NULL DEFAULT 1, site_on INT NOT NULL DEFAULT 1, note VARCHAR(255) NULL, $meta";
+    // Karşı taraftaki oda kodlarına bizim verdiğimiz ad; gizli odalar aramada çıkmaz
+    $tables['room_links'] = "id $pk, link_id INT NOT NULL, ext_room VARCHAR(160) NOT NULL, label VARCHAR(120) NULL, hidden INT NOT NULL DEFAULT 0";
+    // Otelin sistemine gönderilen rezervasyonlar: karşı taraftaki numara ve durum
+    $tables['ext_bookings'] = "id $pk, booking_id INT NOT NULL, link_id INT NULL, provider VARCHAR(20) NOT NULL, ext_ref VARCHAR(60) NOT NULL, ext_id VARCHAR(120) NULL, state VARCHAR(12) NOT NULL, offer $txt NULL, query $txt NULL, guests $txt NULL, amount DECIMAL(14,2) NULL, currency VARCHAR(3) NULL, free_cancel_until VARCHAR(19) NULL, error VARCHAR(500) NULL, tries INT NOT NULL DEFAULT 0, $meta";
+    // Arama sonuçları kısa süre saklanır (karşı tarafa giden istek sayısı sınırlı kalsın)
+    $tables['avail_cache'] = "k VARCHAR(64) NOT NULL PRIMARY KEY, v $txt NOT NULL, exp INT NOT NULL";
+    // Bağlantı işlem kaydı (şifre ve misafir bilgisi yazılmaz)
+    $tables['link_log'] = "id $pk, at VARCHAR(19) NOT NULL, provider VARCHAR(20) NOT NULL, action VARCHAR(20) NOT NULL, hotel_id INT NULL, booking_id INT NULL, ok INT NOT NULL DEFAULT 1, ms INT NULL, summary VARCHAR(255) NULL, error VARCHAR(500) NULL, user_name VARCHAR(120) NULL";
+    // Siteden gelen fiyatlı (online) rezervasyonlar; ekip onaylayınca gruba çevrilir
+    $tables['site_bookings'] = "id $pk, code VARCHAR(20) NOT NULL, hotel_id INT NOT NULL, provider VARCHAR(20) NOT NULL, link_id INT NULL, check_in VARCHAR(10) NOT NULL, check_out VARCHAR(10) NOT NULL, room_name VARCHAR(160) NULL, room_type VARCHAR(5) NULL, board VARCHAR(4) NULL, rooms INT NOT NULL DEFAULT 1, adults INT NOT NULL DEFAULT 1, children VARCHAR(60) NULL, total DECIMAL(14,2) NOT NULL, currency VARCHAR(3) NOT NULL, buy_total DECIMAL(14,2) NULL, buy_currency VARCHAR(3) NULL, offer $txt NULL, name VARCHAR(160) NOT NULL, email VARCHAR(255) NOT NULL, phone VARCHAR(60) NULL, country VARCHAR(60) NULL, guest_names $txt NULL, message $txt NULL, lang VARCHAR(5) NULL, status VARCHAR(12) NOT NULL DEFAULT 'yeni', staff_note $txt NULL, booking_id INT NULL, ip_hash VARCHAR(64) NULL, created_at VARCHAR(19) NOT NULL, updated_by INT NULL, updated_at VARCHAR(19) NULL, version INT NOT NULL DEFAULT 1";
+    // Herkese açık uçlar için basit hız sınırı (IP özeti + işlem)
+    $tables['rate_hits'] = "id $pk, k VARCHAR(80) NOT NULL, at INT NOT NULL";
     $tables['audit_log'] = "id $pk, at VARCHAR(19) NOT NULL, user_id INT NULL, user_name VARCHAR(120) NULL, ip VARCHAR(64) NULL, entity VARCHAR(30) NOT NULL, entity_id INT NULL, action VARCHAR(30) NOT NULL, summary VARCHAR(255) NULL, old_json $txt NULL, new_json $txt NULL";
 
     foreach ($tables as $name => $cols) {
@@ -148,7 +163,8 @@ function lx_migrate(PDO $pdo, bool $withUsers): void {
     }
     // Sonradan eklenen sütunlar (eski veritabanlarında yoksa eklenir)
     $added = [
-        'hotels' => ['email' => 'VARCHAR(255) NULL', 'site_slug' => 'VARCHAR(120) NULL', 'cover' => 'VARCHAR(255) NULL'],
+        // pms: otelin ön büro programı, channel_mgr: kanal yöneticisi, conn_state: canli / acente / sor
+        'hotels' => ['email' => 'VARCHAR(255) NULL', 'site_slug' => 'VARCHAR(120) NULL', 'cover' => 'VARCHAR(255) NULL', 'pms' => 'VARCHAR(60) NULL', 'channel_mgr' => 'VARCHAR(60) NULL', 'conn_state' => 'VARCHAR(12) NULL'],
         'agencies' => ['invoice_info' => "$txt NULL", 'markup_pct' => 'DECIMAL(6,2) NULL'],
         // Sözleşme: minimum gece, çocuk politikası, erken rezervasyon indirimi
         'hotel_rates' => ['min_nights' => 'INT NULL', 'chd_policy' => 'VARCHAR(255) NULL', 'eb_until' => 'VARCHAR(10) NULL', 'eb_pct' => 'DECIMAL(5,2) NULL'],
@@ -199,6 +215,12 @@ function lx_migrate(PDO $pdo, bool $withUsers): void {
         'ix_btpay_firm' => 'boat_payments(firm_id, pay_date)',
         'ix_inv_book' => 'invoices(booking_id)',
         'ix_inv_date' => 'invoices(inv_date)',
+        'ix_hlink_hotel' => 'hotel_links(hotel_id)',
+        'ix_rlink_link' => 'room_links(link_id)',
+        'ix_ext_book' => 'ext_bookings(booking_id)',
+        'ix_llog_at' => 'link_log(at)',
+        'ix_sbook_st' => 'site_bookings(status, created_at)',
+        'ix_rhits_k' => 'rate_hits(k, at)',
     ];
     foreach ($idx as $n => $def) {
         try {

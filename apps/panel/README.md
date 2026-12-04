@@ -89,6 +89,23 @@ Kurulum:
 - Tekne fişi (`tekne-fis.php`; yazdır, e-posta, WhatsApp; fiyatsız; isteğe bağlı yolcu listesiyle, pasaportu eksikler uyarılır). Her teknenin kaptan linki vardır (`kaptan.php?t=...`): girişsiz, o teknenin bugün ve sonraki 2 günün işleri.
 - Firma carisi, ödemeler ve fatura kontrolü otobüs firmalarındaki gibidir. Sesli asistan: `tekne_isleri`, `tekne_musait`, `tekne_ata`, `tekne_fis_gonder`.
 
+## Otel bağlantıları ve online rezervasyon
+
+Otellerin kanal yöneticilerine API ile bağlanma altyapısı hazır; yalnız firmalardan API bilgisi almak kaldı. İlk aşamada ödeme yok: siteden gelen rezervasyon fiyatlı talep olarak düşer, ekip onaylar.
+
+- **Kaynaklar** (`lib/kaynak/`): `sozlesme` (panelde girili sözleşme + kontenjan + stop sale, API gerekmez), `deneme` (sahte veri; eğitimde hep açık, gerçek panelde yalnız "Deneme kaynağı açık" işaretliyse), `ratehawk` (ETG v3 JSON: search → prebook → booking/form → finish → status, cancel), `hotelrunner` ve `elektraweb` (OpenTravel XML: OTA_HotelAvailRQ / OTA_HotelResRQ / OTA_CancelRQ / OTA_ReadRQ, isteğe bağlı SOAP zarfı). Yeni kaynak eklemek için `LxKaynak` sınıfını genişletip `bg_kaynaklar()` listesine yazın.
+- **API geldiğinde:** Otel bağlantıları → Kaynaklar → "Bilgileri gir" → "Bağlantıyı dene" → "Aç". Sonra otel sayfası → Online bağlantı → "Bağlantı ekle" ile otelin o firmadaki kodunu girin. RateHawk önce test ortamında denenir; firmanın sertifikasyonu bitince "Canlıya al". HotelRunner/Elektraweb bağlayıcısı standarda göre yazıldı; firmanın dokümanı ve test hesabıyla 1–3 günlük son ayar gerekir.
+- **Anahtarlar** `data/baglanti-anahtar.php` dosyasında durur (tarayıcıdan açılamaz, ekrana geri gelmez; config'te `baglanti_keys_path` ile yeri değişir). Teklif imzası için gizli anahtar ilk kullanımda `data/baglanti-gizli.php` olarak kendiliğinden oluşur (ya da config'te `baglanti_secret`, en az 32 karakter).
+- **Canlı arama** (Rezervasyonlar → 🔎 Canlı arama): seçilen oteller (boşsa bütün bağlı ve sözleşmeli oteller) için güncel alış fiyatı. "Seç" ile grup açılır; fiyat ve yer yeniden sorulur, değiştiyse onay istenir. Bağlı otelde rezervasyon önce **Opsiyon** açılır, otelin sistemine gönderilir, otel onaylayınca seçilen duruma geçer ve otel konfirmasyon numarası yazılır. Gönderilemeyen / onay bekleyen / iptali gitmeyen işler Bekleyenler'de ("🔌 Otelin sistemine gidemeyen") görünür; grup sayfasında "Tekrar gönder" / "Durumu sor" düğmeleri vardır. Grup iptal edilirken otelin sisteminde de iptal etmek sorulur.
+- **Sitedeki kutu** (`musaitlik.php` + `assets/musaitlik.js`, 11 dil): Ayarlar sekmesinden açılır. Otel sayfasına şu iki satır eklenir (otelin paneldeki "site adı" = `site_slug`):
+  ```html
+  <div id="lx-musaitlik" data-otel="otel-site-adi" data-dil="en"></div>
+  <script src="/panel/assets/musaitlik.js" charset="utf-8" defer></script>
+  ```
+  Kutu yalnız satış fiyatı gösterir (alış + site kâr oranı, son kurla istenen dövize çevrilmiş); alış fiyatı ve kaynak siteye gitmez. Hız sınırı IP başına arama 30/dk, rezervasyon 5/10 dk; bot tuzağı ve onay kutusu var. Başka adresten (ör. `localhost:3000`) denemek için config'e `'site_origins' => ['http://localhost:3000']`. Gelen rezervasyonlar Canlı arama → 🌐 Siteden gelenler'de; "Gruba çevir" güncel fiyatı sorup "Web sitesi (online)" acentesine grup açar. Panel müşteriye otomatik e-posta göndermez; ekibe bildirim gider (Ayarlar → bildirim adresi, boşsa talep alıcıları).
+- **Eğitim bölümünde** hiçbir dış istek yapılmaz; Deneme kaynağı örnek fiyat üretir.
+- **Testler:** `php tests/run.php` (geçici SQLite, internete çıkmaz; dış firmalar taklit edilir). `tests/` klasörü tarayıcıdan açılamaz.
+
 ## Şifre unutulursa
 
 Yönetici başka bir kullanıcının şifresini **Kullanıcılar** sayfasından değiştirebilir.
