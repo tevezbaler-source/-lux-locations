@@ -9,12 +9,12 @@ date_default_timezone_set('Europe/Istanbul');
 
 $tmp = sys_get_temp_dir() . '/lx-test-' . getmypid() . '-' . bin2hex(random_bytes(3));
 mkdir($tmp . '/data', 0775, true);
-file_put_contents($tmp . '/config.php', "<?php return ['driver' => 'sqlite', 'sqlite_path' => '$tmp/data/panel.sqlite', 'training_path' => '$tmp/data/egitim.sqlite', 'baglanti_secret' => str_repeat('k', 64), 'baglanti_keys_path' => '$tmp/data/anahtar.php', 'requests_db' => '$tmp/none.sqlite'];");
+file_put_contents($tmp . '/config.php', "<?php return ['driver' => 'sqlite', 'sqlite_path' => '$tmp/data/panel.sqlite', 'training_path' => '$tmp/data/egitim.sqlite', 'baglanti_secret' => str_repeat('k', 64), 'baglanti_keys_path' => '$tmp/data/anahtar.php', 'requests_db' => '$tmp/none.sqlite', 'tcmb_gecmis_path' => '$tmp/data/tcmb-gecmis.json'];");
 putenv('LX_PANEL_CONFIG=' . $tmp . '/config.php');
 
 define('LX_PANEL', 1);
 $root = dirname(__DIR__);
-foreach (['db', 'auth', 'calc', 'data', 'mail', 'talepler', 'fatura', 'baglanti', 'baglanti_site'] as $f) require $root . "/lib/$f.php";
+foreach (['db', 'auth', 'calc', 'data', 'mail', 'talepler', 'fatura', 'baglanti', 'baglanti_site', 'tcmb', 'dovizexcel'] as $f) require $root . "/lib/$f.php";
 
 // anahtar dosyası geçici klasöre: bg_anahtar_dosya() panel/data'yı gösterir, testte ona yazmamak için kaynakların anahtarını doğrudan veriyoruz
 $GLOBALS['_SESSION'] = [];
@@ -341,6 +341,80 @@ try {
 } finally {
     if ($keyBackup === null) @unlink($keyFile); else file_put_contents($keyFile, $keyBackup);
 }
+
+// ---------- Döviz → TL (Excel) ----------
+bolum('Döviz → TL Excel çevirisi');
+function dx_test_xlsx(array $rows): string {
+    $ss = []; $sx = '';
+    foreach ($rows as $i => $r) {
+        $sx .= '<row r="' . ($i + 1) . '">';
+        foreach ($r as $j => $v) {
+            if ($v === null) continue;
+            $ref = chr(65 + $j) . ($i + 1);
+            if (is_string($v)) { $ss[] = $v; $sx .= "<c r=\"$ref\" t=\"s\"><v>" . (count($ss) - 1) . '</v></c>'; }
+            else $sx .= "<c r=\"$ref\" s=\"" . ($j === 0 ? 1 : 2) . "\"><v>$v</v></c>";
+        }
+        $sx .= '</row>';
+    }
+    $f = tempnam(sys_get_temp_dir(), 'dxt'); $z = new ZipArchive(); $z->open($f, ZipArchive::OVERWRITE);
+    $z->addFromString('[Content_Types].xml', '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>');
+    $z->addFromString('_rels/.rels', '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>');
+    $z->addFromString('xl/workbook.xml', '<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Sayfa1" sheetId="1" r:id="rId1"/></sheets></workbook>');
+    $z->addFromString('xl/_rels/workbook.xml.rels', '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>');
+    $z->addFromString('xl/styles.xml', '<?xml version="1.0"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="dd.mm.yyyy"/></numFmts><fonts count="1"><font/></fonts><fills count="1"><fill/></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="3"><xf/><xf numFmtId="164" applyNumberFormat="1"/><xf numFmtId="4" applyNumberFormat="1"/></cellXfs></styleSheet>');
+    $z->addFromString('xl/sharedStrings.xml', '<?xml version="1.0"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' . implode('', array_map(fn($s) => '<si><t>' . htmlspecialchars($s) . '</t></si>', $ss)) . '</sst>');
+    $z->addFromString('xl/worksheets/sheet1.xml', '<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><dimension ref="A1:E9"/><sheetData>' . $sx . '</sheetData></worksheet>');
+    $z->close(); $b = file_get_contents($f); unlink($f); return $b;
+}
+$dxCalls = 0;
+$GLOBALS['dx_tcmb_stub'] = function ($ymd) use (&$dxCalls) {
+    $dxCalls++;
+    $k = ['2026-11-06' => [50.0, 55.0], '2026-11-09' => [50.5, 56.0], '2026-11-19' => [50.4694, 55.4579]];
+    if (!isset($k[$ymd])) return null;
+    [$y, $m, $d] = explode('-', $ymd);
+    return "<Tarih_Date Tarih=\"$d.$m.$y\" Bulten_No=\"1\"><Currency Kod=\"USD\"><Unit>1</Unit><ForexBuying>" . ($k[$ymd][0] - 0.1) . "</ForexBuying><ForexSelling>{$k[$ymd][0]}</ForexSelling></Currency><Currency Kod=\"EUR\"><Unit>1</Unit><ForexBuying>" . ($k[$ymd][1] - 0.1) . "</ForexBuying><ForexSelling>{$k[$ymd][1]}</ForexSelling></Currency></Tarih_Date>";
+};
+$ser = fn($ymd) => (int)((strtotime("$ymd UTC") - strtotime('1899-12-30 UTC')) / 86400);
+$xl = dx_test_xlsx([
+    ['TARİH', 'AÇIKLAMA', 'TUTAR TL', 'USD', 'EUR'],
+    [$ser('2026-11-09'), 'BON PLAN', null, 1000, null],          // 2: normal USD
+    [$ser('2026-11-08'), 'SİNDBAD', null, null, 2000],           // 3: pazar → 06.11 kuru
+    [$ser('2026-11-19'), 'ZİZOU', 2800, null, 50],               // 4: TL + EUR karışık
+    ['25.11.1015', 'LUXURIA', null, null, 10],                   // 5: hatalı yıl → 2026 (kur 19.11'e kadar geriye)
+    [$ser('2026-11-19'), 'BARSA', null, null, null],             // 6: tutar yok
+    [$ser('2026-11-09'), 'BON PLAN', null, 1000, null],          // 7: 2. satırın tekrarı
+    [$ser('2026-11-06'), 'HANİ', 7800, null, null],              // 8: yalnız TL
+]);
+// 25.11.2026 için 19.11'e kadar 6 gün geri gitmeli: stub yalnızca 3 günü biliyor, aradaki günler "yok" (404)
+$r = doviz_excel_cevir($xl);
+$byRow = array_column($r['rows'], null, 'row');
+eq($byRow[2]['tl'], 50500.0, '1000 USD × 50,5 (döviz satış)');
+eq($byRow[3]['kur_tarihi'], '2026-11-06', 'pazar günü cuma kuru');
+eq($byRow[3]['tl'], 110000.0, '2000 EUR × 55');
+eq($byRow[4]['tl'], round(2800 + 50 * 55.4579, 2), 'TL + EUR toplandı');
+ok(str_contains(json_encode($r['notes'], JSON_UNESCAPED_UNICODE), '4. satırda (ZİZOU) hem TL'), 'karışık satır notu');
+eq($byRow[5]['date'], '2026-11-25', 'hatalı yıl en sık yılla düzeldi');
+eq($byRow[5]['kur_tarihi'], '2026-11-19', 'kur yayımlanmayan günlerde geriye gidildi');
+ok(str_contains($byRow[6]['not'], 'Tutar yok'), 'boş tutar notu');
+ok(str_contains($byRow[7]['not'], '2. satırla aynı'), 'tekrar satır notu');
+eq($byRow[8]['tl'], 7800.0, 'yalnız TL satırı aynen kalır');
+eq($r['totals']['TL'], round(50500 + 110000 + round(2800 + 50 * 55.4579, 2) + round(10 * 55.4579, 2) + 50500 + 7800, 2), 'genel TL toplamı (satırlarda yazılan değerlerin toplamı)');
+// Dosyanın içi: TL hücresine değer, yeni sütunlar, toplam
+$f = tempnam(sys_get_temp_dir(), 'dxo'); file_put_contents($f, base64_decode($r['file']));
+$z = new ZipArchive(); $z->open($f); $sx = $z->getFromName('xl/worksheets/sheet1.xml'); $z->close(); unlink($f);
+ok(str_contains($sx, '<c r="C2" s="2"><v>50500</v></c>'), 'TL hücresine değer yazıldı (biçim korunarak)');
+ok(str_contains($sx, 'KUR TARİHİ') && str_contains($sx, 'USD KURU') && str_contains($sx, 'EUR KURU') && str_contains($sx, '>NOT<'), 'yeni sütun başlıkları');
+ok(preg_match('#<c r="F3" s="1"><v>' . $ser('2026-11-06') . '</v></c>#', $sx) === 1, 'kur tarihi tarih biçiminde');
+ok(str_contains($sx, '>TOPLAM<'), 'toplam satırı');
+$d = new DOMDocument(); ok($d->loadXML($sx), 'sayfa XML geçerli');
+// Alış kuru, önbellek, tekrar yükleme
+$before = $dxCalls;
+$r2 = doviz_excel_cevir($xl, 'buy');
+eq(array_column($r2['rows'], null, 'row')[2]['tl'], 50400.0, 'döviz alış kuru seçilebilir');
+eq($dxCalls, $before, 'geçmiş kurlar önbellekten');
+throws(fn() => doviz_excel_cevir(base64_decode($r['file'])), 'zaten çevrilmiş', 'çevrilmiş dosya ikinci kez çevrilmez');
+throws(fn() => doviz_excel_cevir('merhaba'), '.xlsx', 'xlsx olmayan dosya');
+unset($GLOBALS['dx_tcmb_stub']);
 
 function OTA_valid(string $xml): bool {
     $d = new DOMDocument();

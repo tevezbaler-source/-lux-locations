@@ -321,7 +321,7 @@
   function shell() {
     document.body.classList.toggle('egitim', S.egitim);
     const cur = parseHash().parts[0] || '';
-    const navCur = cur === 'otel' || cur === 'grup' || cur === 'transferler' || cur === 'bekleyenler' || cur === 'canli' ? '' : cur === 'acente' ? 'acenteler' : cur === 'odeme' || cur === 'otel-cari' ? 'odemeler' : cur === 'otobus-cari' ? 'otobus' : cur === 'tekne-cari' || cur === 'tekne-rez' ? 'tekneler' : cur;
+    const navCur = cur === 'otel' || cur === 'grup' || cur === 'transferler' || cur === 'bekleyenler' || cur === 'canli' ? '' : cur === 'acente' ? 'acenteler' : cur === 'odeme' || cur === 'otel-cari' || cur === 'doviz-tl' ? 'odemeler' : cur === 'otobus-cari' ? 'otobus' : cur === 'tekne-cari' || cur === 'tekne-rez' ? 'tekneler' : cur;
     $app.innerHTML = `
       <header class="top">
         <a class="brand" href="#/">Lux Locations · Otel Paneli</a>
@@ -403,6 +403,7 @@
         case 'raporlar': return await viewReports(main, params);
         case 'odemeler': await viewPayments(main, null); return pendingBox(main, ['otel_odeme']);
         case 'odeme': return await viewPayments(main, +parts[1]);
+        case 'doviz-tl': return await viewDovizTl(main);
         case 'otel-cari': return parts[1] ? await viewHotelCari(main, +parts[1]) : await viewHotelCariList(main);
         case 'kontenjan': return await viewKontenjan(main, params);
         case 'operasyon': await viewOperasyon(main, params); return pendingBox(main, ['otobus', 'tekne']);
@@ -2610,7 +2611,7 @@
     if (id) { const d = await api('ekstre', { id }); saved = d.item; cur = d.check; hotelId = d.item.hotel_id || ''; }
     const stBadge = (s) => s === 'odendi' ? '<span class="badge st-kapandi">Ödendi</span>' : '<span class="badge st-opsiyon">Kontrol edildi</span>';
     main.innerHTML = `<div class="row"><h1>Otel ödemeleri</h1><span class="spacer"></span>${id ? '<a class="btn" href="#/odemeler">+ Yeni ekstre</a>' : ''}</div>
-      <div class="row" style="margin-bottom:10px"><a class="btn primary" href="#/odemeler">Ekstre kontrolü</a><a class="btn" href="#/otel-cari">Otel carileri (borç ve ödemeler)</a></div>
+      <div class="row" style="margin-bottom:10px"><a class="btn primary" href="#/odemeler">Ekstre kontrolü</a><a class="btn" href="#/otel-cari">Otel carileri (borç ve ödemeler)</a><a class="btn" href="#/doviz-tl">Döviz → TL (Excel)</a></div>
       <div class="small muted" style="margin-bottom:10px">Otelin gönderdiği ödeme ekstresinin fotoğrafını ya da PDF'ini yükleyin. Panel satırları okur, voucher numarasıyla gruplarınızı bulur; tarih, oda adedi, fiyat, free ve toplamları karşılaştırır. Hepsi tutarsa "Ödenebilir" der.</div>
       <div class="panel" id="ekForm">
         <div class="grid2" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;align-items:end">
@@ -2708,6 +2709,49 @@
       btn.disabled = false; btn.textContent = 'Ekstreyi oku ve kontrol et';
     };
     if (cur) render();
+  }
+
+  /* ================= DÖVİZ → TL (Excel, TCMB kuru) ================= */
+  async function viewDovizTl(main) {
+    main.innerHTML = `<div class="row"><h1>Otel ödemeleri</h1></div>
+      <div class="row" style="margin-bottom:10px"><a class="btn" href="#/odemeler">Ekstre kontrolü</a><a class="btn" href="#/otel-cari">Otel carileri (borç ve ödemeler)</a><a class="btn primary" href="#/doviz-tl">Döviz → TL (Excel)</a></div>
+      <div class="small muted" style="margin-bottom:10px">Tarih ve döviz tutarı olan bir Excel yükleyin (başlıklarda <b>TARİH</b>, <b>USD</b> / <b>EUR</b> ve varsa <b>TL</b> yazsın). Panel her satırı o tarihteki Merkez Bankası (TCMB) kuruyla TL'ye çevirir, TL karşılığını TL hücresine yazar, kur tarihi, kur ve not sütunlarını ve en alta toplamı ekler. Hafta sonu ve tatil günlerinde önceki iş gününün kuru kullanılır.</div>
+      <div class="panel" id="dxForm"><div class="row" style="gap:12px;flex-wrap:wrap;align-items:end">
+        <label class="f">Excel dosyası (.xlsx)<input type="file" id="dxFile" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label>
+        <label class="f">Kur<select id="dxTip"><option value="sell">TCMB döviz satış</option><option value="buy">TCMB döviz alış</option></select></label>
+        <div><button class="primary" id="dxGo">TL'ye çevir</button></div>
+      </div><div class="small muted" style="margin-top:6px">Dosya yalnızca çevirmek için kullanılır, panelde saklanmaz. Orijinal dosyanız değişmez; çevrilmiş hâli ayrı indirilir.</div></div>
+      <div id="dxOut"></div>`;
+    const out = qs('#dxOut', main);
+    const tr = (v, d = 2) => v === null || v === undefined ? '' : Number(v).toLocaleString('tr-TR', { minimumFractionDigits: d, maximumFractionDigits: d });
+    qs('#dxGo', main).onclick = async (ev) => {
+      const f = qs('#dxFile', main).files[0];
+      if (!f) { toast('Önce Excel dosyasını seçin.', 'err'); return; }
+      if (!/\.xlsx$/i.test(f.name)) { toast('Yalnızca .xlsx dosyası. Excel\'de "Farklı kaydet → Excel Çalışma Kitabı (.xlsx)" ile kaydedin.', 'err'); return; }
+      const btn = ev.currentTarget; btn.disabled = true; btn.textContent = 'Çevriliyor…';
+      out.innerHTML = '<div class="panel muted">Merkez Bankası kurları alınıyor ve satırlar çevriliyor…</div>';
+      try {
+        const data = await new Promise((res, rej) => { const rd = new FileReader(); rd.onerror = () => rej(new Error('Dosya okunamadı.')); rd.onload = () => res(String(rd.result).split(',')[1]); rd.readAsDataURL(f); });
+        const r = await api('doviz_excel', {}, { data, tip: qs('#dxTip', main).value });
+        const bin = Uint8Array.from(atob(r.file), (c) => c.charCodeAt(0));
+        const url = URL.createObjectURL(new Blob([bin], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+        const name = f.name.replace(/\.xlsx$/i, '') + '-TL.xlsx';
+        const cs = r.currencies;
+        const icon = { info: 'ℹ', warn: '⚠', err: '✗' };
+        out.innerHTML = `<div class="panel" style="background:var(--ok-bg, #e6f6ec)">
+            <h2 style="margin:0">Toplam ${tr(r.totals.TL)} ₺</h2>
+            <div class="small">${r.rows.length} satır · ${cs.map((c) => `${tr(r.totals[c])} ${c}`).join(' · ')}${r.totals.TL_onceki ? ` · zaten TL olan ${tr(r.totals.TL_onceki)} ₺` : ''} · kur: TCMB ${esc(r.rate_type.toLowerCase())}</div>
+            <div class="row" style="margin-top:8px"><a class="btn primary" id="dxDl" href="${url}" download="${esc(name)}">⬇ ${esc(name)} indir</a></div>
+          </div>
+          ${r.notes.length ? `<div class="panel"><h2 style="margin-top:0">Notlar</h2>${r.notes.map(([k, m]) => `<div class="small ${k === 'err' ? 'neg' : k === 'warn' ? '' : 'muted'}" style="margin:3px 0">${icon[k] || '•'} ${esc(m)}</div>`).join('')}</div>` : ''}
+          <div class="tbl-wrap"><table class="small"><thead><tr><th>Satır</th><th>Tarih</th><th>Açıklama</th><th class="num">TL (önce)</th>${cs.map((c) => `<th class="num">${c}</th>`).join('')}<th>Kur tarihi</th>${cs.map((c) => `<th class="num">${c} kuru</th>`).join('')}<th class="num">TL karşılığı</th><th>Not</th></tr></thead><tbody>
+          ${r.rows.map((o) => `<tr><td>${o.row}</td><td>${o.date ? trDate(o.date) : ''}</td><td>${esc(o.desc)}</td><td class="num">${tr(o.tl0)}</td>${cs.map((c) => `<td class="num">${tr(o.fx[c])}</td>`).join('')}<td>${o.kur_tarihi ? trDate(o.kur_tarihi) : ''}</td>${cs.map((c) => `<td class="num">${o.kur ? tr(o.kur[c], 4) : ''}</td>`).join('')}<td class="num"><b>${tr(o.tl)}</b></td><td class="small ${/okunamad|ileride|bulunamad/.test(o.not) ? 'neg' : ''}">${esc(o.not)}</td></tr>`).join('')}
+          </tbody></table></div>`;
+        qs('#dxDl', out).click();
+        toast('Çevrildi, dosya indiriliyor.', 'ok');
+      } catch (e) { out.innerHTML = ''; toast(e.message, 'err'); }
+      btn.disabled = false; btn.textContent = "TL'ye çevir";
+    };
   }
 
   /* ================= KONTENJAN (tüm oteller) ================= */
@@ -3777,7 +3821,7 @@
     const tot = {};
     d.hotels.forEach((h) => Object.entries(h.totals).forEach(([c, t]) => { tot[c] = tot[c] || { balance: 0, due: 0 }; tot[c].balance += t.balance; tot[c].due += t.due; }));
     main.innerHTML = `<div class="row"><h1>Otel ödemeleri</h1></div>
-      <div class="row" style="margin-bottom:10px"><a class="btn" href="#/odemeler">Ekstre kontrolü</a><a class="btn primary" href="#/otel-cari">Otel carileri (borç ve ödemeler)</a></div>
+      <div class="row" style="margin-bottom:10px"><a class="btn" href="#/odemeler">Ekstre kontrolü</a><a class="btn primary" href="#/otel-cari">Otel carileri (borç ve ödemeler)</a><a class="btn" href="#/doviz-tl">Döviz → TL (Excel)</a></div>
       <div class="small muted" style="margin-bottom:10px">Borç: konfirme, konaklamada ve kapanmış grupların net alışı (free düşülmüş). Ödeme: otele yaptığımız ödemeler. <b>Vadesi gelen</b>: konaklaması bitmiş grupların ödenmemiş kısmı. Ek hizmet alışları (transfer vb.) otel borcuna katılmaz.</div>
       <div class="totals">${Object.entries(tot).map(([c, t]) => `<div class="card"><div class="l">Otellere borcumuz ${esc(c)} <span class="muted">(vadesi gelen ${money0(t.due)})</span></div><div class="v ${t.balance > 0 ? 'neg' : ''}">${money0(t.balance, c)}</div></div>`).join('') || '<div class="muted small">Henüz konfirme grup ya da ödeme yok.</div>'}</div>
       <div class="row" style="margin-bottom:8px"><input id="hcQ" type="search" placeholder="Otel ara…" style="max-width:300px"><span class="small muted" id="hcN"></span></div>

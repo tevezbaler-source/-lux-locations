@@ -13,6 +13,7 @@ require __DIR__ . '/lib/gelen.php';
 require __DIR__ . '/lib/gunluk.php';
 require __DIR__ . '/lib/rapor.php';
 require __DIR__ . '/lib/ekstre.php';
+require __DIR__ . '/lib/dovizexcel.php';
 require __DIR__ . '/lib/cari.php';
 require __DIR__ . '/lib/site_otel.php';
 require __DIR__ . '/lib/oneri.php';
@@ -475,6 +476,10 @@ try {
             session_write_close(); // okuma uzun sürebilir; diğer istekler beklemesin
             $st = ekstre_oku((string)($in['data'] ?? ''), (string)($in['mime'] ?? ''));
             out(ekstre_kontrol($st, (int)($in['hotel_id'] ?? 0) ?: null));
+        case 'doviz_excel':
+            need('cari');
+            session_write_close(); // geçmiş kurlar TCMB'den çekilirken diğer istekler beklemesin
+            out(doviz_excel_cevir((string)base64_decode((string)($in['data'] ?? ''), true), (string)($in['tip'] ?? 'sell')));
         case 'ekstre_kontrol':
             out(ekstre_kontrol((array)($in['statement'] ?? []), (int)($in['hotel_id'] ?? 0) ?: null));
         case 'ekstre_kaydet':
