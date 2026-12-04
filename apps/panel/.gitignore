@@ -1,0 +1,13 @@
+config.php
+data/*.sqlite
+data/*.sqlite-*
+data/backups/
+vendor/
+data/asistan-anahtar.php
+data/tcmb.json
+data/tcmb-gecmis.json
+data/eposta.php
+data/m365-jeton.php
+data/yedek/
+data/edm.php
+data/edm-oturum.json
