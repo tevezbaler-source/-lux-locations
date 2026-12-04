@@ -1,0 +1,23 @@
+{
+  "name": "Lux Locations Otel Paneli",
+  "short_name": "Lux Panel",
+  "description": "Lux Locations ekip paneli: talepler, rezervasyon, voucher, fatura ve raporlar.",
+  "lang": "tr",
+  "id": "./",
+  "start_url": "./?kaynak=uygulama",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#eef2f6",
+  "theme_color": "#3a5f78",
+  "icons": [
+    { "src": "assets/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "assets/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Talepler", "url": "./#/talepler", "icons": [{ "src": "assets/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Yeni grup", "url": "./#/grup/yeni", "icons": [{ "src": "assets/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Girişler", "url": "./#/raporlar?tur=giris", "icons": [{ "src": "assets/icon-192.png", "sizes": "192x192" }] }
+  ]
+}

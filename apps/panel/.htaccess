@@ -1,0 +1,16 @@
+# Kütüphane, veri ve araç klasörleri ile composer dosyaları tarayıcıdan açılamaz.
+<IfModule mod_alias.c>
+    RedirectMatch 403 /(vendor|lib|data|tools|tests)/
+    RedirectMatch 403 /composer\.(json|lock)$
+    RedirectMatch 403 /config(\.sample)?\.php$
+</IfModule>
+Options -Indexes
+DirectoryIndex index.php
+# Kurulum notları ve git dosyaları tarayıcıdan okunamaz
+<IfModule mod_alias.c>
+    RedirectMatch 403 /(README\.md|\.gitignore|\.git/.*)$
+</IfModule>
+# Site kutusu (assets/musaitlik.js) 11 dilde metin taşır; hangi sayfaya eklenirse eklensin UTF-8 okunsun
+<IfModule mod_mime.c>
+    AddCharset utf-8 .js .css
+</IfModule>
