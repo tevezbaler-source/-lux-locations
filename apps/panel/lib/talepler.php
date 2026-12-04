@@ -197,6 +197,18 @@ function talep_reply_files($list): array {
     return $out;
 }
 
+/** TÜRSAB işletme belgesi (A grubu) numarası: kurumsal maillerin sağ üst köşesinde ve düz metin imzasında görünür. */
+const LUX_TURSAB_NO = '14453';
+
+/** Kurumsal mail başlığının sağ üst köşesindeki TÜRSAB rozeti (yalnız HTML/CSS; resim gerekmez, Outlook'ta da görünür). */
+function mail_tursab_rozet(string $sans): string {
+    return '<table role="presentation" cellpadding="0" cellspacing="0" align="right" style="border:1px solid #c8a46a;border-radius:4px"><tr><td align="center" style="padding:6px 9px;font-family:' . $sans . ';color:#ffffff;line-height:1.25">'
+        . '<div style="font-size:13px;font-weight:bold;letter-spacing:2px">TÜRSAB</div>'
+        . '<div style="font-size:10px;color:#e6d3b1;letter-spacing:.5px">A GRUBU</div>'
+        . '<div style="font-size:10px;color:#e6d3b1;letter-spacing:.5px">BELGE NO ' . LUX_TURSAB_NO . '</div>'
+        . '</td></tr></table>';
+}
+
 /**
  * Kurumsal mail: üstte logolu bant, mesaj, resim ekleri mesajın içinde ([GÖRSEL] satırının yerinde, yoksa sonunda),
  * altta iletişim bilgileri. Logo da mailin içine gömülür; Outlook dışarıdan resim indirmeyi engellese de görünür.
@@ -261,8 +273,12 @@ function mail_kurumsal(string $body, array $files = [], ?array $tablo = null, st
         . '<body style="margin:0;padding:0;background:#eef2f5">'
         . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#eef2f5"><tr><td align="center" style="padding:24px 12px">'
         . '<table role="presentation" width="680" cellpadding="0" cellspacing="0" style="width:100%;max-width:680px;background:#ffffff;border-collapse:collapse">'
-        . '<tr><td align="center" style="background:' . $blue . ';padding:18px 24px">'
-        . ($logo ? '<img src="cid:logo@lux" width="130" alt="Lux Locations &amp; Tours" style="display:block;width:130px;height:auto;border:0">' : '<span style="font:bold 22px Georgia,serif;color:#ffffff;letter-spacing:2px">LUX LOCATIONS &amp; TOURS</span>')
+        . '<tr><td style="background:' . $blue . ';padding:18px 24px">'
+        . '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>'
+        . '<td width="120" style="width:120px">&nbsp;</td>'
+        . '<td align="center">' . ($logo ? '<img src="cid:logo@lux" width="130" alt="Lux Locations &amp; Tours" style="display:block;margin:0 auto;width:130px;height:auto;border:0">' : '<span style="font:bold 22px Georgia,serif;color:#ffffff;letter-spacing:2px">LUX LOCATIONS &amp; TOURS</span>') . '</td>'
+        . '<td width="120" align="right" valign="top" style="width:120px">' . mail_tursab_rozet($sans) . '</td>'
+        . '</tr></table>'
         . '</td></tr>'
         . '<tr><td style="height:4px;background:#c8a46a;font-size:0;line-height:0">&nbsp;</td></tr>'
         . $orta
@@ -273,7 +289,7 @@ function mail_kurumsal(string $body, array $files = [], ?array $tablo = null, st
         . '</td></tr></table></td></tr>'
         . '<tr><td align="center" style="background:' . $blue . ';padding:11px 24px;font-family:' . $sans . ';font-size:11px;color:#d9c3a0;letter-spacing:3px">HOTELS · TOURS · TRANSFERS · EVENTS</td></tr>'
         . '</table></td></tr></table></body></html>';
-    $text .= "\n\n--\nLux Locations Tours\n+90 212 523 23 10 · WhatsApp +90 531 900 03 40\n" . ($s['user'] ?: 'reservation@luxlocationstours.com') . "\nhttps://luxlocationstours.com";
+    $text .= "\n\n--\nLux Locations Tours · TÜRSAB A Grubu Belge No: " . LUX_TURSAB_NO . "\n+90 212 523 23 10 · WhatsApp +90 531 900 03 40\n" . ($s['user'] ?: 'reservation@luxlocationstours.com') . "\nhttps://luxlocationstours.com";
     return [$html, $text, array_merge($logo ? [$logo] : [], $ekDosya, $files)];
 }
 
