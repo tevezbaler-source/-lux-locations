@@ -82,6 +82,8 @@ try {
         if (!in_array($a, PORTAL_ACTIONS, true)) out(['error' => 'Bu işlem için yetkiniz yok.'], 403);
         $_SESSION['egitim'] = false;
     }
+    // EDM e-fatura (lib/edm.php): edm_ ile başlayan istekler
+    if (strncmp($a, 'edm_', 4) === 0) { require_once __DIR__ . '/lib/edm.php'; out(edm_api($a, $method, $in)); }
     // Günlük yedek ve opsiyon hatırlatması: cevap gittikten sonra, günde bir kez
     register_shutdown_function(function () {
         if (function_exists('fastcgi_finish_request')) @fastcgi_finish_request();
