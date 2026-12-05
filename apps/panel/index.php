@@ -29,6 +29,7 @@ $v = @filemtime(__DIR__ . '/assets/app.js') . '-' . @filemtime(__DIR__ . '/asset
 <script src="assets/guide.js?v=<?= htmlspecialchars($v) ?>"></script>
 <script src="assets/pdf.js?v=<?= htmlspecialchars($v) ?>"></script>
 <script src="assets/app.js?v=<?= htmlspecialchars($v) ?>"></script>
+<script src="assets/edm.js?v=<?= @filemtime(__DIR__ . '/assets/edm.js') ?>"></script>
 <script>if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));</script>
 </body>
 </html>

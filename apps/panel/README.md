@@ -106,6 +106,15 @@ Otellerin kanal yöneticilerine API ile bağlanma altyapısı hazır; yalnız fi
 - **Eğitim bölümünde** hiçbir dış istek yapılmaz; Deneme kaynağı örnek fiyat üretir.
 - **Testler:** `php tests/run.php` (geçici SQLite, internete çıkmaz; dış firmalar taklit edilir). `tests/` klasörü tarayıcıdan açılamaz.
 
+## EDM e-fatura (Faturalar, Otel ödemeleri, Acente)
+Muhasebenin kullandığı EDM Bilişim'e web servisle bağlanır (`lib/edm.php`, ekranlar `assets/edm.js`; app.js'e dokunmaz).
+- **Faturalar:** Muhasebe listesinde her grubun yanında "Önizle / gönder". Önizlemede kalemler, KDV, alıcı ve tür (acente e-fatura mükellefiyse e-Fatura, değilse e-Arşiv) görünür; onaylayınca EDM'de kesilir, numara ve durum listeye yazılır, istenirse PDF acenteye mail ile gider. Birden çok grup seçilip toplu gönderilebilir. "Durumları güncelle" kabul/ret bilgisini çeker.
+- **Otel ödemeleri:** "Gelen e-faturalar (EDM)" bölümü otel, otobüs ve tekne firmalarının kestiği e-faturaları çeker; gönderen bir kez firmaya bağlanır, otel faturası o otelin grup alışıyla karşılaştırılır (fark kırmızı).
+- **Acente sayfası:** VKN, vergi dairesi, fatura e-postası; kaydedince EDM'ye "e-fatura mükellefi mi" diye sorulur.
+- **Ayarlar** (Faturalar > EDM ayarları): EDM'nin verdiği web servis kullanıcı adı/şifresi (yalnız yönetici; `data/edm.php`, depoya girmez), ortam (test/canlı), şirket VKN, seriler (3 harf; portaldan elle kesilenlerle çakışmasın diye panel için ayrı seri), KDV oranları ve istisna. Canlıda fatura kesmek için "muhasebecimiz kontrol etti" kutusu gerekir.
+- Test ortamında kesilenler gerçek değildir, grubun fatura numarasına yazılmaz. Eğitim bölümünde EDM'ye hiç bağlanılmaz (sahte cevaplar).
+- Yerel deneme: `LX_EDM_MOCK=1` (sahte) ya da `LX_EDM_URL=...` (başka adres).
+
 ## Şifre unutulursa
 
 Yönetici başka bir kullanıcının şifresini **Kullanıcılar** sayfasından değiştirebilir.
