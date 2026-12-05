@@ -14,7 +14,7 @@ putenv('LX_PANEL_CONFIG=' . $tmp . '/config.php');
 
 define('LX_PANEL', 1);
 $root = dirname(__DIR__);
-foreach (['db', 'auth', 'calc', 'data', 'mail', 'talepler', 'fatura', 'baglanti', 'baglanti_site', 'tcmb', 'dovizexcel'] as $f) require $root . "/lib/$f.php";
+foreach (['db', 'auth', 'calc', 'data', 'mail', 'belge', 'talepler', 'fatura', 'baglanti', 'baglanti_site', 'tcmb', 'dovizexcel'] as $f) require $root . "/lib/$f.php";
 
 // anahtar dosyası geçici klasöre: bg_anahtar_dosya() panel/data'yı gösterir, testte ona yazmamak için kaynakların anahtarını doğrudan veriyoruz
 $GLOBALS['_SESSION'] = [];
@@ -415,6 +415,34 @@ eq($dxCalls, $before, 'geçmiş kurlar önbellekten');
 throws(fn() => doviz_excel_cevir(base64_decode($r['file'])), 'zaten çevrilmiş', 'çevrilmiş dosya ikinci kez çevrilmez');
 throws(fn() => doviz_excel_cevir('merhaba'), '.xlsx', 'xlsx olmayan dosya');
 unset($GLOBALS['dx_tcmb_stub']);
+
+bolum('Otelin linkten konfirme numarası girmesi');
+$kb = $b['id'];
+$link = konf_link($kb);
+ok(preg_match('~/konfirme\.php\?k=[a-f0-9]{32}$~', $link) === 1, 'konfirme linki oluştu');
+eq(konf_link($kb), $link, 'link ikinci seferde aynı');
+$kt = substr($link, strpos($link, 'k=') + 2);
+eq(konf_find('0' . substr($kt, 1) === $kt ? 'f' . substr($kt, 1) : '0' . substr($kt, 1)), null, 'yanlış anahtar açılmaz');
+eq(konf_find('abc'), null, 'biçimsiz anahtar açılmaz');
+$f = konf_find($kt);
+eq($f['b']['hotel'], 'Test Palace', 'link grubu buluyor');
+ok(!array_key_exists('buy_price', $f['b']) && !array_key_exists('agency', $f['b']), 'otel fiyat/acente görmez');
+$m = talep_mail(belge_data($kb), current_user(), '', $link);
+ok(str_contains($m['html'], 'KONFİRME ET') && str_contains($m['html'], h($link)) && str_contains($m['text'], $link), 'otel fişinde Konfirme et düğmesi');
+ok(!str_contains(talep_mail(belge_data($kb), current_user())['html'], 'KONFİRME ET'), 'link verilmezse düğme yok');
+$ver = (int)q_val('SELECT version FROM bookings WHERE id = ?', [$kb]);
+throws(fn() => konf_save($kt, '   ', ''), 'numarasını yazın', 'boş numara kaydedilmez');
+konf_save($kt, " HTL-4471\n", 'Ayşe Ön Büro');
+eq(q_val('SELECT hotel_conf_code FROM bookings WHERE id = ?', [$kb]), 'HTL-4471', 'numara gruba düştü');
+eq((int)q_val('SELECT version FROM bookings WHERE id = ?', [$kb]), $ver + 1, 'sürüm arttı (açık ekran eskiyi yazamaz)');
+$al = q_one("SELECT * FROM audit_log WHERE entity = 'grup' AND entity_id = ? AND action = 'otel_konf' ORDER BY id DESC", [$kb]);
+ok($al && str_contains($al['user_name'], 'Otel: Test Palace') && str_contains($al['summary'], 'HTL-4471'), 'kayıt geçmişinde otel adıyla');
+konf_save($kt, 'HTL-4472', '');
+ok(str_contains(q_val("SELECT summary FROM audit_log WHERE action = 'otel_konf' ORDER BY id DESC LIMIT 1"), 'düzeltildi'), 'otel numarayı düzeltebilir');
+for ($i = 0; $i < 8; $i++) konf_save($kt, 'X' . $i, '');
+throws(fn() => konf_save($kt, 'Y', ''), 'Çok fazla', 'saatte 10 kayıttan fazlası engellenir');
+q("UPDATE bookings SET status = 'iptal' WHERE id = ?", [$kb]);
+eq(konf_find($kt), null, 'iptal grupta link kapanır');
 
 function OTA_valid(string $xml): bool {
     $d = new DOMDocument();

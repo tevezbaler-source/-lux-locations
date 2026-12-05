@@ -180,7 +180,9 @@ function lx_migrate(PDO $pdo, bool $withUsers): void {
             // Tekne ataması: firma, tekne, süre (dakika) ve menü
             'boat_firm_id' => 'INT NULL', 'boat_id' => 'INT NULL', 'duration_min' => 'INT NULL', 'menu' => 'VARCHAR(255) NULL'],
         // Muhasebe: kesilen fatura
-        'bookings' => ['invoice_no' => 'VARCHAR(40) NULL', 'invoice_date' => 'VARCHAR(10) NULL'],
+        'bookings' => ['invoice_no' => 'VARCHAR(40) NULL', 'invoice_date' => 'VARCHAR(10) NULL',
+            // Otel fişi e-postasındaki "Konfirme et" linkinin anahtarı (konfirme.php?k=...)
+            'konf_token' => 'VARCHAR(40) NULL'],
     ];
     // perms: kişi başı yetki (JSON liste); boşsa rolün yetkileri geçerli
     if ($withUsers) $added['users'] = ['agency_id' => 'INT NULL', 'perms' => 'TEXT NULL'];

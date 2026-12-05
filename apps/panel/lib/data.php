@@ -888,7 +888,7 @@ function talep_send(array $in): array {
     $cc = mail_addr_list((string)($in['cc'] ?? ''), 'Kopya (CC)');
     $u = current_user();
     $msg = clean_str($in['message'] ?? '', 2000) ?? '';
-    $m = talep_mail($D, $u, $msg);
+    $m = talep_mail($D, $u, $msg, $D['state'] === 'İPTAL' ? '' : konf_link($id));
     $s = mail_settings();
     $log = ['booking_id' => $id, 'kind' => 'talep', 'state' => $D['state'], 'to_addr' => implode(', ', $to), 'cc' => implode(', ', $cc) ?: null,
         'subject' => mb_substr($m['subject'], 0, 255), 'user_id' => $u['id'], 'user_name' => $u['name'], 'at' => now()];
@@ -908,6 +908,83 @@ function talep_send(array $in): array {
     // Otelin e-postası kayıtlı değilse ilk gönderimde otele kaydet
     if (empty($D['hotel']['email'])) q('UPDATE hotels SET email = ? WHERE id = ?', [implode(', ', $to), (int)$D['hotel']['id']]);
     return ['ok' => true, 'log' => mail_log_get($id)];
+}
+
+/* ---------------- Otelin konfirme numarasını linkten girmesi (konfirme.php) ---------------- */
+// Otele giden fişte gruba özel, tahmin edilemeyen bir link olur. Otel giriş yapmadan numarayı yazar;
+// numara grubun "Otel konfirme kodu" alanına düşer, kayıt geçmişine "Otel: ..." adıyla yazılır, ofise bildirim gider.
+// Link: grup silinir, iptal olur ya da çıkıştan 7 gün geçerse kapanır. Otel numarayı düzeltebilir (saatte en çok 10 kayıt).
+
+const KONF_RE = '/^e?[a-f0-9]{32}$/D';
+
+/** Grubun konfirme linki; anahtar yoksa oluşturur. Eğitim bölümündeki anahtarlar "e" ile başlar. */
+function konf_link(int $bookingId): string {
+    $pdo = db();
+    $t = (string)q_val('SELECT konf_token FROM bookings WHERE id = ?', [$bookingId], $pdo);
+    if (!preg_match(KONF_RE, $t)) {
+        $t = (!empty($_SESSION['egitim']) ? 'e' : '') . bin2hex(random_bytes(16));
+        q('UPDATE bookings SET konf_token = ? WHERE id = ?', [$t, $bookingId], $pdo);
+    }
+    return rtrim((string)(lx_config()['public_url'] ?? 'https://luxlocationstours.com/panel'), '/') . '/konfirme.php?k=' . $t;
+}
+
+/** Linkteki anahtarın grubu (otelin görebileceği kadar bilgi) ya da null. */
+function konf_find(string $token): ?array {
+    if (!preg_match(KONF_RE, $token)) return null;
+    $pdo = $token[0] === 'e' ? db_training() : db_main();
+    $b = q_one("SELECT b.id, b.code, b.check_in, b.check_out, b.board, b.hotel_conf_code, b.status, h.name AS hotel,
+            (SELECT SUM(r.qty) FROM booking_rooms r WHERE r.booking_id = b.id) AS rooms,
+            (SELECT COUNT(*) FROM booking_guests g WHERE g.booking_id = b.id) AS pax
+        FROM bookings b LEFT JOIN hotels h ON h.id = b.hotel_id
+        WHERE b.konf_token = ? AND b.deleted = 0", [$token], $pdo);
+    if (!$b || $b['status'] === 'iptal' || $b['check_out'] < date_add_days(date('Y-m-d'), -7)) return null;
+    return ['b' => $b, 'pdo' => $pdo, 'egitim' => $token[0] === 'e'];
+}
+
+/** Otelin girdiği numarayı kaydeder. Döner: kaydedilen grup bilgisi. */
+function konf_save(string $token, string $code, string $name): array {
+    $F = konf_find($token);
+    if (!$F) throw new ApiError('Bu link geçersiz ya da kapatılmış.', 404);
+    ['b' => $b, 'pdo' => $pdo] = $F;
+    $code = trim(preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $code));
+    $name = trim(preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $name));
+    if ($code === '' || mb_strlen($code) > 60) throw new ApiError('Konfirme numarasını yazın (en çok 60 karakter).');
+    $name = mb_substr($name, 0, 80);
+    if ($code === (string)$b['hotel_conf_code']) return $b;
+    $son = q_val("SELECT COUNT(*) FROM audit_log WHERE entity = 'grup' AND entity_id = ? AND action = 'otel_konf' AND at >= ?", [$b['id'], date('Y-m-d H:i:s', time() - 3600)], $pdo);
+    if ((int)$son >= 10) throw new ApiError('Çok fazla deneme. Lütfen bir saat sonra tekrar deneyin ya da e-postayı yanıtlayın.', 429);
+    $old = $b['hotel_conf_code'];
+    q('UPDATE bookings SET hotel_conf_code = ?, updated_at = ?, updated_by = NULL, version = version + 1 WHERE id = ?', [$code, now(), $b['id']], $pdo);
+    $who = 'Otel: ' . ($b['hotel'] ?: '?') . ($name !== '' ? " ($name)" : '');
+    audit('grup', (int)$b['id'], 'otel_konf', "Otel konfirme no linkten " . ($old ? 'düzeltildi' : 'girildi') . ": $code" . ($name !== '' ? " · $name" : ''),
+        ['hotel_conf_code' => $old], ['hotel_conf_code' => $code], $pdo, ['id' => null, 'name' => mb_substr($who, 0, 120)]);
+    $b['old_code'] = $old;
+    $b['hotel_conf_code'] = $code;
+    if (!$F['egitim']) {
+        try { konf_notify($b, $name); } catch (Throwable $e) { error_log('konfirme bildirimi: ' . $e->getMessage()); }
+    }
+    return $b;
+}
+
+/** Ofise (gönderen adres, reservation@) "otel konfirme etti" e-postası. */
+function konf_notify(array $b, string $name): void {
+    $s = mail_settings();
+    if (!mail_ready($s) || $s['user'] === '') return;
+    $base = rtrim((string)(lx_config()['public_url'] ?? 'https://luxlocationstours.com/panel'), '/');
+    $code = $b['code'] ?: '#' . $b['id'];
+    $per = date('d/m/Y', strtotime($b['check_in'])) . ' - ' . date('d/m/Y', strtotime($b['check_out']));
+    $verb = $b['old_code'] ? 'konfirme numarasını düzeltti' : 'konfirme etti';
+    $subject = "Otel $verb: $code - {$b['hotel']} - {$b['hotel_conf_code']}";
+    $e = fn($v) => htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8');
+    $F = 'font-family:Arial,Helvetica,sans-serif;font-size:14px';
+    $html = "<div style=\"$F\"><p><b>" . $e($b['hotel']) . "</b> $verb.</p><table cellpadding=\"4\" style=\"$F\">"
+        . '<tr><td>Grup</td><td><b>' . $e($code) . '</b></td></tr><tr><td>Tarih</td><td>' . $e($per) . '</td></tr>'
+        . '<tr><td>Konfirme no</td><td><b style="font-size:16px">' . $e($b['hotel_conf_code']) . '</b>' . ($b['old_code'] ? ' (önceki: ' . $e($b['old_code']) . ')' : '') . '</td></tr>'
+        . ($name !== '' ? '<tr><td>Giren</td><td>' . $e($name) . '</td></tr>' : '') . '</table>'
+        . '<p>Numara grubun kartına kaydedildi. <a href="' . $e("$base/#/grup/{$b['id']}") . '">Grubu panelde aç</a></p></div>';
+    $text = "{$b['hotel']} $verb.\nGrup: $code\nTarih: $per\nKonfirme no: {$b['hotel_conf_code']}" . ($b['old_code'] ? " (önceki: {$b['old_code']})" : '')
+        . ($name !== '' ? "\nGiren: $name" : '') . "\n\nNumara grubun kartına kaydedildi.";
+    mail_send([$s['user']], [], $subject, $html, $text);
 }
 
 /** Ayar testi: kendine (gönderen adrese) kısa bir e-posta. */

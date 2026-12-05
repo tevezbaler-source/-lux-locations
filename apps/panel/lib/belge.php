@@ -66,7 +66,7 @@ function belge_data(int $id, string $durum = 'yeni'): array {
  * Otel rezervasyon fişinin e-posta hâli (Outlook dahil her istemcide düzgün görünsün diye tablo düzeni, satır içi stil).
  * Döner: ['subject' => ..., 'html' => ..., 'text' => ...]
  */
-function talep_mail(array $D, array $user, string $message = ''): array {
+function talep_mail(array $D, array $user, string $message = '', string $konfLink = ''): array {
     extract($D);
     $base = rtrim((string)(lx_config()['public_url'] ?? 'https://luxlocationstours.com/panel'), '/') . '/';
     $logo = $co['logo'] ? (preg_match('~^https?://~', $co['logo']) ? $co['logo'] : $base . ltrim($co['logo'], '/')) : '';
@@ -113,7 +113,12 @@ function talep_mail(array $D, array $user, string $message = ''): array {
         . "<p style=\"{$F}font-size:12px;border-top:1px solid #111;border-bottom:1px solid #111;padding:5px 0 5px 40px;margin:8px 0\"><b>TOPLAM PAX :</b> " . $pax
         . ($pax ? ' (Yetişkin: ' . $cnt['ADL'] . ($cnt['CHD'] ? ', Çocuk: ' . $cnt['CHD'] : '') . ($cnt['INF'] ? ', Bebek: ' . $cnt['INF'] : '') . ')' : '')
         . '<br><b>TOPLAM ODA :</b> ' . $totalRooms . ' (' . h($roomCounts) . ')</p>'
-        . "<p style=\"{$F}font-size:12px;color:#555\">Lütfen konfirme numaranızı bu e-postayı yanıtlayarak iletiniz.<br>"
+        . ($konfLink !== ''
+            ? "<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" style=\"margin:14px 0 6px 40px\"><tr><td bgcolor=\"#3a5f78\" style=\"border-radius:6px\">"
+                . '<a href="' . h($konfLink) . "\" target=\"_blank\" style=\"{$F}display:inline-block;padding:12px 26px;font-size:15px;font-weight:bold;color:#ffffff;text-decoration:none;border-radius:6px\">KONFİRME ET &rsaquo;</a></td></tr></table>"
+                . "<p style=\"{$F}font-size:12px;color:#555;margin:0 0 8px 40px\">Düğmeye tıklayıp konfirme numaranızı yazmanız yeterli; giriş ya da şifre gerekmez.</p>"
+            : '')
+        . "<p style=\"{$F}font-size:12px;color:#555\">" . ($konfLink !== '' ? 'Dilerseniz konfirme numaranızı bu e-postayı yanıtlayarak da iletebilirsiniz.' : 'Lütfen konfirme numaranızı bu e-postayı yanıtlayarak iletiniz.') . '<br>'
         . h($co['name']) . ' · ' . h($co['phone']) . ' · ' . h($co['web']) . '</p>'
         . '</td></tr></table></body></html>';
 
@@ -127,7 +132,8 @@ function talep_mail(array $D, array $user, string $message = ''): array {
     if ($noteTxt !== '') $t[] = "NOT: $noteTxt";
     if ($guests) { $t[] = ''; foreach ($guests as $g) $t[] = (int)$g['room_no'] . ' ' . $g['room_type'] . ' - ' . $g['name'] . ($g['pax'] !== 'ADL' ? ' (' . $g['pax'] . ')' : ''); }
     if ($extra['arrival_info'] || $extra['departure_info']) $t[] = "\nGeliş: " . ($extra['arrival_info'] ?? '') . '  Dönüş: ' . ($extra['departure_info'] ?? '');
-    $t[] = "\nLütfen konfirme numaranızı bu e-postayı yanıtlayarak iletiniz.\n" . $co['name'] . ' · ' . $co['phone'];
+    if ($konfLink !== '') $t[] = "\nKonfirme numaranızı bu linkten girebilirsiniz (giriş gerekmez):\n$konfLink";
+    $t[] = "\n" . ($konfLink !== '' ? 'Dilerseniz bu e-postayı yanıtlayarak da iletebilirsiniz.' : 'Lütfen konfirme numaranızı bu e-postayı yanıtlayarak iletiniz.') . "\n" . $co['name'] . ' · ' . $co['phone'];
 
     $subject = ($state === 'YENİ' ? 'Rezervasyon talebi' : ($state === 'DEĞİŞİKLİK' ? 'Rezervasyon değişikliği' : 'Rezervasyon iptali'))
         . " $code - " . $hotel['name'] . ' - ' . d($b['check_in']) . ' / ' . d($b['check_out']) . " - $totalRooms oda";
